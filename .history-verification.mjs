@@ -2,81 +2,95 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 
-class Node {
-  constructor(tag = 'div') { this.tagName = tag; this.children = []; this.style = {}; this.hidden = false; this.textContent = ''; }
-  append(...nodes) { this.children.push(...nodes); }
-  replaceChildren(...nodes) { this.children = [...nodes]; }
-}
+const app = await readFile(new URL('./public/app.js', import.meta.url), 'utf8');
+const server = await readFile(new URL('./server.js', import.meta.url), 'utf8');
+const extract = (source, start, end) => {
+  const startIndex = source.indexOf(start);
+  const endIndex = source.indexOf(end, startIndex);
+  assert.notEqual(startIndex, -1, `Missing source marker: ${start}`);
+  assert.notEqual(endIndex, -1, `Missing source marker: ${end}`);
+  return source.slice(startIndex, endIndex);
+};
 
-const source = await readFile(new URL('./public/app.js', import.meta.url), 'utf8');
-const extract = (start, end) => source.slice(source.indexOf(start), source.indexOf(end, source.indexOf(start)));
-const helpers = extract('function parseFloorStreak(value) {', '\nconst savedFacility =');
-const loadRunHistory = extract('function loadRunHistory() {', '\nfunction renderHistory');
-const renderHistory = extract('function renderHistory() {', '\nasync function changeFacility');
-const finishBattle = extract('function finishBattle(battle) {', '\nasync function startBattle()');
 const storage = new Map();
-const selectors = [
-  '#battle-result', '#result-title', '#result-subtitle', '#next-battle .button-label',
-  '#floor-number', '#action-heading', '#action-buttons', '#history-list',
-];
-const nodes = new Map(selectors.map(selector => [selector, new Node()]));
-const baseTeam = Array.from({ length: 6 }, (_, index) => ({
-  species: `Species${index + 1}`, item: `Item${index + 1}`,
-  moves: [`Move${index + 1}A`, `Move${index + 1}B`],
-}));
+const state = {
+  facility: 'tower',
+  team: Array.from({ length: 6 }, (_, index) => ({
+    species: `Species${index + 1}`,
+    item: `Item${index + 1}`,
+    moves: [`Move${index + 1}`],
+  })),
+  save: null,
+  battleFloor: 1,
+  battle: { opponent: { name: 'Trainer' } },
+};
 const context = vm.createContext({
-  state: { facility: 'tower', streak: 2, team: baseTeam },
+  state,
+  Date,
   localStorage: {
     getItem(key) { return storage.get(key) ?? null; },
     setItem(key, value) { storage.set(key, String(value)); },
   },
-  $: selector => nodes.get(selector),
-  stopBattleMusic() {},
+  showToast() {},
   getSpecies(mon) { return { name: mon.species }; },
-  toId(value) { return String(value).toLowerCase().replace(/[^a-z0-9]+/g, ''); },
-  document: { createElement(tag) { return new Node(tag); } },
-  Date,
 });
-vm.runInContext(`${helpers}\n${loadRunHistory}\n${renderHistory}\n${finishBattle}`, context);
+const saveHelpers = extract(app, 'const saveKey =', '\nconst savedFacility =');
+const runHelpers = extract(app, 'function currentFloor()', '\n// ---- Hidden Power');
+vm.runInContext(`const SAVE_VERSION = 2; const MAX_HISTORY = 50; ${saveHelpers}\n${runHelpers}`, context);
 
-context.saveFacilityStreak('tower', 3);
-context.saveFacilityStreak('little-cup', 5);
-assert.equal(context.loadFacilityStreak('tower'), 3);
-assert.equal(context.loadFacilityStreak('little-cup'), 5);
-assert.equal(context.loadFacilityStreak('randoms'), 0, 'facility streaks do not leak across facilities');
-assert.equal(storage.get('tower-streak'), '3', 'the legacy Tower streak remains synchronized');
+for (const facility of ['tower', 'little-cup', 'randoms']) {
+  state.facility = facility;
+  state.save = context.loadSave(facility);
+  assert.equal(state.save.runActive, false);
+  assert.equal(storage.has(`tower-save-v2-${facility}`), false, 'loading a save does not write');
 
-context.state.facility = 'tower';
-context.state.streak = 2;
-context.finishBattle({ winner: 'Player', player: { name: 'Player' } });
-assert.equal(context.state.streak, 3, 'a win advances the cleared-floor count');
-assert.equal(storage.has('tower-history-tower'), false, 'an ongoing run is not recorded as completed');
-context.finishBattle({ winner: 'Trainer', player: { name: 'Player' } });
-const towerHistory = JSON.parse(storage.get('tower-history-tower'));
-assert.equal(towerHistory[0].floor, 4, 'Tower records the floor reached');
-assert.equal(towerHistory[0].team.length, 6);
-assert.deepEqual(towerHistory[0].team[0], { species: 'Species1', item: 'Item1', moves: ['Move1A', 'Move1B'] });
-assert.equal(context.state.streak, 0, 'a loss resets only the current facility streak');
-assert.equal(storage.get('tower-streak-tower'), '0');
-
-for (const [facility, floor] of [['little-cup', 5], ['randoms', 2]]) {
-  context.state.facility = facility;
-  context.state.streak = floor - 1;
-  context.state.team = baseTeam.map((mon, index) => ({
-    ...mon, species: `${facility}-${mon.species}`, moves: [`${facility}-Move${index + 1}`],
-  }));
-  context.finishBattle({ winner: 'Trainer', player: { name: 'Player' } });
-  const history = JSON.parse(storage.get(`tower-history-${facility}`));
-  assert.equal(history[0].floor, floor, `${facility} records its floor`);
-  assert.equal(history[0].team[0].moves[0], `${facility}-Move1`, `${facility} records team moves`);
+  const result = context.recordBattleResult('You', 'You');
+  assert.equal(result.fought, 1);
+  assert.equal(state.save.floor, 2, 'a win advances to the next floor');
+  assert.equal(state.save.runActive, true, 'a win leaves a resumable run');
+  assert.ok(state.save.team.every(mon => mon.happiness === 255));
 }
 
-context.state.facility = 'tower';
-context.renderHistory();
-const textContent = node => [node.textContent, ...node.children.map(textContent)].join(' ');
-const rendered = textContent(nodes.get('#history-list'));
-for (const value of ['FLOOR 4', 'Species1', 'Item1', 'Move1A', 'Move1B']) {
-  assert.ok(rendered.includes(value), `history UI shows ${value}`);
-}
+assert.deepEqual(
+  [...storage.keys()].sort(),
+  ['tower-save-v2-little-cup', 'tower-save-v2-randoms', 'tower-save-v2-tower'],
+  'each facility has an independent browser save',
+);
 
-console.log('PASS: Tower, Little Cup, and Randoms record floor/team/items/moves; streaks stay facility-specific; Tower history renders the recorded details.');
+state.facility = 'tower';
+state.save = context.loadSave('tower');
+state.battleFloor = 2;
+const beforeDraw = storage.get('tower-save-v2-tower');
+assert.equal(context.recordBattleResult(null, 'You'), null, 'a draw has no decided winner');
+assert.equal(storage.get('tower-save-v2-tower'), beforeDraw, 'a draw does not write a checkpoint');
+
+const loss = context.recordBattleResult('Trainer', 'You');
+assert.equal(loss.didWin, false);
+assert.equal(state.save.floor, 1, 'a loss resets the run floor');
+assert.equal(state.save.runActive, false, 'a loss is not resumable');
+assert.equal(state.save.history[0].floor, 2, 'history records the floor that ended');
+assert.equal(state.save.history[0].team.length, 6);
+
+context.failRun(state.save);
+assert.equal(state.save.runActive, false, 'explicitly closing a run clears its continuation status');
+
+const legacyKey = 'tower-save-v2-little-cup';
+storage.set(legacyKey, JSON.stringify({
+  version: 2, floor: 4, team: state.team, battleInProgress: true,
+}));
+assert.equal(context.loadSave('little-cup').runActive, true, 'older active checkpoints remain resumable');
+
+const friendship = extract(server, 'function withMaxFriendship(team)', '\nfunction ');
+const serverContext = vm.createContext({});
+vm.runInContext(`${friendship}\nthis.withMaxFriendship = withMaxFriendship;`, serverContext);
+const normalized = serverContext.withMaxFriendship([{ species: 'Pikachu', happiness: 0 }]);
+assert.equal(normalized[0].happiness, 255);
+
+assert.doesNotMatch(
+  extract(app, 'async function startBattle()', '\nasync function submitChoice'),
+  /commitSave\(|state\.save\.team\s*=|state\.save\.runActive\s*=/,
+  'starting a battle does not checkpoint progress',
+);
+assert.doesNotMatch(app, /function persistTeam\(/, 'team edits do not checkpoint progress');
+
+console.log('PASS: independent facility checkpoints, winner-only saves, resumable reloads, run closure, and max friendship.');

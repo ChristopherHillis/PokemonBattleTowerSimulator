@@ -125,8 +125,21 @@
             </div>
 
             <div class="field-grid">
-              <div class="field-block"><label class="field-label" for="item-select">HELD ITEM</label><select
-                  id="item-select" class="select-control"></select>
+              <div class="field-block"><label class="field-label" for="item-select-trigger">HELD ITEM</label>
+                <div id="item-picker" class="item-picker">
+                  <button id="item-select-trigger" class="item-select-trigger select-control" type="button"
+                    role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-controls="item-select-options">
+                    <span id="item-select-current" class="item-select-current"></span>
+                    <span class="item-select-arrow" aria-hidden="true">▾</span>
+                  </button>
+                  <div id="item-select-menu" class="item-select-menu" hidden>
+                    <input id="item-search" class="text-control item-search" type="search" placeholder="Search items"
+                      aria-label="Search held items" autocomplete="off">
+                    <div id="item-select-options" class="item-select-options" role="listbox"
+                      aria-label="Held items"></div>
+                  </div>
+                  <select id="item-select" hidden aria-hidden="true" tabindex="-1"></select>
+                </div>
                 <div id="item-detail" class="choice-detail"></div>
               </div>
               <div class="field-block"><label class="field-label" for="ability-select">ABILITY
@@ -292,11 +305,25 @@
         <h2 id="leave-title">Leave the battle?</h2>
       </div>
     </div>
-    <p id="leave-description" class="leave-description">Your current battle will be abandoned and the team builder will
-      reopen.</p>
+    <p id="leave-description" class="leave-description">Your run will end and the team builder will reopen. You will not
+      be able to continue this run later.</p>
     <div class="leave-actions">
       <button id="stay-in-battle" class="settings-button" type="button">NO, STAY</button>
       <button id="confirm-leave-run" class="primary-button" type="button">YES, LEAVE RUN</button>
+    </div>
+  </dialog>
+  <dialog id="continue-run-confirmation" class="settings-dialog leave-dialog" aria-labelledby="continue-run-title"
+    aria-describedby="continue-run-description">
+    <div class="settings-heading">
+      <div><span class="section-index">SAVED RUN</span>
+        <h2 id="continue-run-title">Continue your run?</h2>
+      </div>
+    </div>
+    <p id="continue-run-description" class="leave-description">Your last completed battle saved Floor
+      <b id="saved-run-floor">1</b> and your team. Continue to battle, or close this run and return to the team builder.</p>
+    <div class="leave-actions">
+      <button id="close-saved-run" class="settings-button" type="button">CLOSE RUN</button>
+      <button id="continue-saved-run" class="primary-button" type="button">CONTINUE RUN</button>
     </div>
   </dialog>
   <dialog id="settings-dialog" class="settings-dialog" aria-labelledby="settings-title">
@@ -317,7 +344,7 @@
   <script>window.$ = { easing: {}, fx: { off: false } }; window.Config = { routes: { client: window.location.host } };</script>
   <script src="/vendor/showdown/battle-animations.js"></script>
   <script src="/vendor/showdown/battle-animations-moves.js"></script>
-  <script type="module" src="/app.js?v=0.5.1"></script>
+  <script type="module" src="/app.js?v=0.5.2"></script>
 </body>
 
 </html>

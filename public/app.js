@@ -1,4 +1,12 @@
-import { playShowdownMove, playShowdownPrepare } from './showdown-animations.js?v=0.4.2';
+import { playShowdownMove, playShowdownPrepare } from './showdown-animations.js?v=0.4.5';
+// Facilities, stats, Hidden Power, hazards, volatile effects and sprite names live in ONE module that the
+// server also imports, so the page and the server can never disagree.
+import {
+  BATTLE_LEVELS, FACILITIES, FACILITY_INFO, FIELD_EFFECTS, HP_TYPE_ORDER, MAX_IV, STAGE_STATS, STATS,
+  STAT_KEYS, effectId, effectName, facilityOrDefault, getHiddenPower, hiddenPowerIvsFor,
+  hiddenPowerTypeOfMove, levelFor, perfectIvs, spriteSources, statFloatLabel, statName, VOLATILE_EFFECTS,
+  VOLATILE_IDS, moveDisplayName, MAX_STAT_EV, MAX_TOTAL_EV, gen3Stat, modifiedSpeed, speedRange,
+} from './battle-data.js?v=3';
 
 const TYPE_COLORS = {
   Normal: '#a9a58f', Fire: '#f08c62', Water: '#6caee9', Electric: '#e5c650',
@@ -7,10 +15,15 @@ const TYPE_COLORS = {
   Rock: '#b9a265', Ghost: '#8879c5', Dragon: '#7965dc', Dark: '#8e8179',
   Steel: '#8da6b6',
 };
-const STAT_LABELS = [
-  ['hp', 'HP'], ['atk', 'ATK'], ['def', 'DEF'],
-  ['spa', 'SP.ATK'], ['spd', 'SP.DEF'], ['spe', 'SPEED'],
-];
+const ITEM_ICON_OVERRIDES = {
+  blackglasses: 'blackglasses',
+  brightpowder: 'brightpowder',
+  mail: '0',
+  nevermeltice: 'nevermeltice',
+  silverpowder: 'silverpowder',
+  thunderstone: 'thunderstone',
+  twistedspoon: 'twistedspoon',
+};
 const BATTLE_THEMES = [
   'bw2-homika-dogars.ogg', 'bw2-kanto-gym-leader.ogg', 'bw2-rival.ogg',
   'bw-rival.ogg', 'bw-subway-trainer.ogg', 'bw-trainer.ogg',
@@ -29,8 +42,8 @@ const SAMPLE_TEAM = [
 ].map(set => ({
   ...set,
   name: '',
-  level: 50,
-  ivs: { hp: 31, atk: 31, def: 31, spa: 31, spd: 31, spe: 31 },
+  level: levelFor('tower'),
+  ivs: perfectIvs(),
 }));
 
 function savedSfxVolume() {
@@ -56,14 +69,9 @@ function savedMusicVolume() {
 }
 
 // ---- Saves: one independent slot per facility (singles, little cup, randoms) -----
-// Each slot holds that facility's floor, team, run history and an "in progress" flag.
-const FACILITIES = ['tower', 'little-cup', 'randoms'];
-const FACILITY_LABELS = { tower: 'Singles', 'little-cup': 'Little Cup', randoms: 'Randoms' };
+// Each slot holds that facility's last completed-battle checkpoint and run history.
 const SAVE_VERSION = 2;
 const MAX_HISTORY = 50;
-// A battle that was started but never finished (page closed or refreshed) ends the run.
-// Set to false to keep the same floor instead.
-const FORFEIT_ON_ABANDON = true;
 
 const saveKey = facility => `tower-save-v${SAVE_VERSION}-${facility}`;
 
@@ -72,7 +80,7 @@ function readStoredJson(key) {
 }
 
 function newSave(facility) {
-  return { version: SAVE_VERSION, facility, floor: 1, team: null, battleInProgress: false, history: [], updatedAt: null };
+  return { version: SAVE_VERSION, facility, floor: 1, team: null, runActive: false, history: [], updatedAt: null };
 }
 
 function sanitizeSave(raw, facility) {
@@ -81,7 +89,8 @@ function sanitizeSave(raw, facility) {
   const floor = Math.floor(Number(raw.floor));
   save.floor = Number.isFinite(floor) && floor >= 1 ? floor : 1;
   save.team = Array.isArray(raw.team) && raw.team.length ? raw.team : null;
-  save.battleInProgress = raw.battleInProgress === true;
+  // Older saves wrote a checkpoint when battle started; treat that as resumable.
+  save.runActive = raw.runActive === true || raw.battleInProgress === true;
   save.history = Array.isArray(raw.history) ? raw.history.slice(0, MAX_HISTORY) : [];
   save.updatedAt = typeof raw.updatedAt === 'string' ? raw.updatedAt : null;
   return save;
@@ -96,6 +105,7 @@ function migrateLegacySave(facility) {
   return sanitizeSave({
     floor: (Number.isFinite(streak) ? Math.max(0, Math.floor(streak)) : 0) + 1,
     team,
+    runActive: Number.isFinite(streak) && streak > 0,
     history: readStoredJson(`tower-history-${facility}`),
   }, facility);
 }
@@ -161,20 +171,8 @@ function toId(value) {
   return String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 }
 
-function spriteUrls(pokemon, isBack = false) {
-  const speciesId = toId(pokemon.species || pokemon.name);
-  const folder = isBack ? 'gen5ani-back' : 'gen5ani';
-  const formFallbacks = { castformsunny: 'castform', castformrainy: 'castform', castformsnowy: 'castform', deoxysattack: 'deoxys', deoxysdefense: 'deoxys', deoxysspeed: 'deoxys' };
-  const fallbackId = formFallbacks[speciesId];
-  const regular = `/sprites/gen5/${folder}/${speciesId}.gif`;
-  const sources = pokemon.shiny ? [`/sprites/gen5/${folder}-shiny/${speciesId}.gif`] : [];
-  sources.push(regular);
-  if (fallbackId) {
-    if (pokemon.shiny) sources.splice(1, 0, `/sprites/gen5/${folder}-shiny/${fallbackId}.gif`);
-    sources.push(`/sprites/gen5/${folder}/${fallbackId}.gif`);
-  }
-  return sources;
-}
+// Every URL worth trying for a Pokémon's sprite, best first (see spriteSources in battle-data.js).
+const spriteUrls = (pokemon, isBack = false) => spriteSources(pokemon.species || pokemon.name, { shiny: pokemon.shiny, isBack });
 
 function setPokemonSprite(image, pokemon, isBack = false) {
   const sources = spriteUrls(pokemon, isBack);
@@ -198,21 +196,13 @@ function setPokemonSprite(image, pokemon, isBack = false) {
 }
 
 function setPartySprite(image, pokemon) {
-  const speciesId = toId(pokemon.species || pokemon.name);
-  const aliases = { castformsunny: 'castform', castformrainy: 'castform', castformsnowy: 'castform', deoxysattack: 'deoxys', deoxysdefense: 'deoxys', deoxysspeed: 'deoxys' };
-  const spriteId = aliases[speciesId] || speciesId;
-  image.src = pokemon.shiny
-    ? `/sprites/gen5/gen5ani-shiny/${speciesId}.gif`
-    : `/sprites/gen5/gen5ani/${speciesId}.gif`;
+  const sources = spriteUrls(pokemon);
+  let index = 0;
+  image.src = sources[0];
   image.onerror = () => {
-    image.onerror = null;
-    image.src = pokemon.shiny
-      ? `/sprites/gen5/gen5ani-shiny/${spriteId}.gif`
-      : `/sprites/gen5/gen5ani/${spriteId}.gif`;
-    image.onerror = () => {
-      image.onerror = null;
-      image.src = `/sprites/gen5/gen5ani/${spriteId}.gif`;
-    };
+    index += 1;
+    if (index < sources.length) image.src = sources[index];
+    else image.onerror = null;
   };
 }
 
@@ -298,12 +288,6 @@ function commitSave(save = state.save) {
   }
 }
 
-// Called whenever the team changes in the builder.
-function persistTeam() {
-  if (state.facility !== 'randoms' || state.team.length) state.save.team = state.team;
-  commitSave();
-}
-
 function addHistory(save, floor, team, extra = {}) {
   save.history.unshift({
     date: new Date().toISOString(),
@@ -316,87 +300,56 @@ function addHistory(save, floor, team, extra = {}) {
   save.history = save.history.slice(0, MAX_HISTORY);
 }
 
-// Applies a finished battle to the active save, once per battle, and writes it.
-// Returns the floor that was just fought.
-function recordBattleResult(didWin) {
+// A checkpoint is committed only after a battle has a clear winner.
+function recordBattleResult(winner, playerName) {
+  if (!winner || (winner !== playerName && winner !== state.battle?.opponent?.name)) return null;
   const fought = state.battleFloor ?? currentFloor();
-  if (state.save.battleInProgress) {
-    state.save.battleInProgress = false;
-    if (didWin) {
-      state.save.floor = fought + 1;
-    } else {
-      addHistory(state.save, fought, state.team);
-      state.save.floor = 1;
-    }
-    commitSave();
+  state.save.team = state.team.map(mon => ({ ...mon, happiness: 255 }));
+  if (winner === playerName) {
+    state.save.floor = fought + 1;
+    state.save.runActive = true;
+  } else {
+    addHistory(state.save, fought, state.team);
+    state.save.floor = 1;
+    state.save.runActive = false;
   }
-  return fought;
+  commitSave();
+  return { fought, didWin: winner === playerName };
 }
 
-// A save loaded with battleInProgress still set means the last battle never finished.
-// Returns the floor the run ended on, or null if nothing was abandoned.
-function resolveAbandonedBattle(save) {
-  if (!save.battleInProgress) return null;
-  save.battleInProgress = false;
-  let endedOn = null;
-  if (FORFEIT_ON_ABANDON) {
-    endedOn = save.floor;
-    addHistory(save, endedOn, save.team, { abandoned: true });
-    save.floor = 1;
-  }
+function failRun(save) {
+  save.runActive = false;
+  save.floor = 1;
   commitSave(save);
-  return endedOn;
-}
-
-function announceAbandonedBattle(floor, facility) {
-  if (floor) showToast(`Your last ${FACILITY_LABELS[facility] || ''} battle was never finished, so that run ended on floor ${floor}.`);
 }
 
 // ---- Hidden Power (Gen 3): the type is decided by the IVs, not the move ----------
-const HP_STAT_ORDER = ['hp', 'atk', 'def', 'spe', 'spa', 'spd'];
-
-function hiddenPowerFromIvs(ivs = {}) {
-  const types = state.dex?.hiddenPower?.types;
-  if (!types) return null;
-  let typeBits = 0;
-  HP_STAT_ORDER.forEach((stat, i) => {
-    const iv = Number.isInteger(ivs?.[stat]) ? ivs[stat] : 31;
-    typeBits += (iv % 2) << i;
-  });
-  return types[Math.floor((typeBits * 15) / 63)];
-}
-
-// 'Hidden Power Fire' -> 'Fire', 'Hidden Power' -> null (generic), other moves -> undefined
-function hiddenPowerTypeOfMoveName(moveName) {
-  const id = toId(moveName);
-  if (!id.startsWith('hiddenpower')) return undefined;
-  const suffix = id.slice('hiddenpower'.length).replace(/\d+$/, '');
-  if (!suffix) return null;
-  return state.dex?.hiddenPower?.types.find(type => toId(type) === suffix) || false;
-}
+// The rules (formula, preset IVs) live in battle-data.js, shared with the server.
 
 // Keeps a set's IVs consistent with its Hidden Power move (and undoes it when the move is removed).
 function syncHiddenPowerIvs(set) {
-  const presets = state.dex?.hiddenPower?.presets;
-  if (!presets || !Array.isArray(set.moves)) return;
-  const index = set.moves.findIndex(move => hiddenPowerTypeOfMoveName(move) !== undefined);
+  if (!Array.isArray(set.moves)) return;
+  const index = set.moves.findIndex(move => hiddenPowerTypeOfMove(move) !== undefined);
   if (index !== -1) {
-    let type = hiddenPowerTypeOfMoveName(set.moves[index]);
+    let type = hiddenPowerTypeOfMove(set.moves[index]);
     if (type === null) { // old saves / engine names: generic "Hidden Power" -> use what the IVs already give
-      type = hiddenPowerFromIvs(set.ivs);
+      type = getHiddenPower(set.ivs).type;
       set.moves[index] = `Hidden Power ${type}`;
     }
-    if (type && hiddenPowerFromIvs(set.ivs) !== type) set.ivs = { ...presets[type] };
-  } else if (Object.values(presets).some(preset => STAT_LABELS.every(([stat]) => (set.ivs?.[stat] ?? 31) === preset[stat]))) {
-    set.ivs = { hp: 31, atk: 31, def: 31, spa: 31, spd: 31, spe: 31 };
+    if (type && getHiddenPower(set.ivs).type !== type) set.ivs = hiddenPowerIvsFor(type);
+  } else if (HP_TYPE_ORDER.some(type => {
+    const preset = hiddenPowerIvsFor(type);
+    return STAT_KEYS.every(stat => (set.ivs?.[stat] ?? MAX_IV) === preset[stat]);
+  })) {
+    set.ivs = perfectIvs();
   }
 }
 
 function hiddenPowerIvNote(set) {
-  const index = (set.moves || []).findIndex(move => hiddenPowerTypeOfMoveName(move));
+  const index = (set.moves || []).findIndex(move => hiddenPowerTypeOfMove(move));
   if (index === -1) return '';
-  const type = hiddenPowerTypeOfMoveName(set.moves[index]);
-  const changed = STAT_LABELS.filter(([stat]) => set.ivs?.[stat] !== 31).map(([stat, label]) => `${label} ${set.ivs[stat]}`);
+  const type = hiddenPowerTypeOfMove(set.moves[index]);
+  const changed = STATS.filter(([stat]) => set.ivs?.[stat] !== MAX_IV).map(([stat, label]) => `${label} ${set.ivs[stat]}`);
   return ` · ${type.toUpperCase()} HIDDEN POWER SETS IVS: ${changed.length ? changed.join(', ') : 'ALL 31'}`;
 }
 
@@ -404,11 +357,11 @@ function ensureTeamDefaults(team) {
   return team.map((set, index) => {
     const species = state.speciesById.get(toId(set.species)) || state.dex.species[index];
     const evs = { hp: 0, atk: 0, def: 0, spa: 0, spd: 0, spe: 0, ...(set.evs || {}) };
-    for (const [stat] of STAT_LABELS) {
-      evs[stat] = Math.min(255, Math.max(0, Math.trunc(Number(evs[stat]) || 0)));
+    for (const [stat] of STATS) {
+      evs[stat] = Math.min(MAX_STAT_EV, Math.max(0, Math.trunc(Number(evs[stat]) || 0)));
     }
-    let remainingEvs = 508;
-    for (const [stat] of [...STAT_LABELS].reverse()) {
+    let remainingEvs = MAX_TOTAL_EV;
+    for (const [stat] of [...STATS].reverse()) {
       evs[stat] = Math.min(evs[stat], remainingEvs);
       remainingEvs -= evs[stat];
     }
@@ -418,11 +371,11 @@ function ensureTeamDefaults(team) {
       name: set.name || '',
       item: set.item || '',
       ability: set.ability || species.abilities[0],
-      level: set.level === 5 ? 5 : 50,
+      level: BATTLE_LEVELS.includes(set.level) ? set.level : levelFor('tower'),
       nature: set.nature || 'Serious',
       shiny: Boolean(set.shiny),
       evs,
-      ivs: { hp: 31, atk: 31, def: 31, spa: 31, spd: 31, spe: 31, ...(set.ivs || {}) },
+      ivs: { ...perfectIvs(), ...(set.ivs || {}) },
       moves: Array.isArray(set.moves) ? set.moves.slice(0, 4) : [],
     };
     syncHiddenPowerIvs(normalized);
@@ -478,7 +431,7 @@ function option(value, label, selected) {
   return element;
 }
 
-async function loadLearnset(species, level = 50) {
+async function loadLearnset(species, level = levelFor('tower')) {
   const cacheKey = `${species.id}:${level}`;
   if (state.learnsets.has(cacheKey)) return state.learnsets.get(cacheKey);
   const result = await api(`/api/learnset?species=${encodeURIComponent(species.id)}&level=${level}`);
@@ -499,7 +452,7 @@ function populateSpeciesPicker() {
 
   const statSelect = $('#species-sort-stat');
   statSelect.replaceChildren(option('name', 'Sort: Name', 'name'));
-  statSelect.append(...STAT_LABELS.map(([stat, label]) => option(stat, `Sort: ${label}`, 'name')));
+  statSelect.append(...STATS.map(([stat, label]) => option(stat, `Sort: ${label}`, 'name')));
 
   const directionSelect = $('#species-sort-direction');
   directionSelect.replaceChildren(
@@ -599,7 +552,7 @@ function renderSpeciesOptions() {
 
     const stats = document.createElement('span');
     stats.className = 'species-option-stats';
-    for (const [stat, label] of STAT_LABELS) {
+    for (const [stat, label] of STATS) {
       const value = document.createElement('span');
       value.textContent = `${label.replace('SP.ATK', 'SPA').replace('SP.DEF', 'SPD')} ${species.baseStats[stat]}`;
       stats.append(value);
@@ -608,7 +561,7 @@ function renderSpeciesOptions() {
     button.addEventListener('click', () => selectSpecies(species));
     container.append(button);
   }
-  $('#species-results-note').textContent = `${speciesOptions.length} Pokémon · sorted by ${sortStat === 'name' ? 'name' : STAT_LABELS.find(([stat]) => stat === sortStat)?.[1]} ${direction === 1 ? 'ascending' : 'descending'}`;
+  $('#species-results-note').textContent = `${speciesOptions.length} Pokémon · sorted by ${sortStat === 'name' ? 'name' : STATS.find(([stat]) => stat === sortStat)?.[1]} ${direction === 1 ? 'ascending' : 'descending'}`;
 }
 
 function makeTypeChip(type) {
@@ -633,13 +586,12 @@ function selectSpecies(species) {
     button.disabled = false;
     showToast(error.message);
   });
-  persistTeam();
 }
 
 async function renderEditor() {
   const set = state.team[state.selected];
   const species = getSpecies(set);
-  const battleLevel = state.facility === 'little-cup' ? 5 : 50;
+  const battleLevel = levelFor(state.facility);
   const learnset = await loadLearnset(species, battleLevel);
   if (state.team[state.selected] !== set) return;
 
@@ -649,6 +601,7 @@ async function renderEditor() {
     option('', 'No held item', toId(set.item)),
     ...state.dex.items.map(item => option(item.id, item.name, toId(set.item))),
   );
+  renderItemPicker(itemSelect.value);
   const abilitySelect = $('#ability-select');
   abilitySelect.replaceChildren(...species.abilities.map(ability => option(ability, ability, set.ability)));
   if (!species.abilities.includes(set.ability)) set.ability = species.abilities[0];
@@ -682,13 +635,6 @@ function formatNature(nature) {
   return `${nature.name} (+${statName(nature.plus)} -${statName(nature.minus)})`;
 }
 
-function statName(stat) {
-  return ({
-    hp: 'HP', atk: 'Atk', def: 'Def', spa: 'Sp. Atk', spd: 'Sp. Def',
-    spe: 'Spe', accuracy: 'Accuracy', evasion: 'Evasion',
-  })[stat] || stat;
-}
-
 function updateItemDetail(itemId) {
   const item = state.dex.items.find(entry => entry.id === itemId);
   const container = $('#item-detail');
@@ -703,10 +649,8 @@ function updateItemDetail(itemId) {
   image.className = 'item-icon';
   image.alt = '';
   if (item) {
-    const slug = item.name.toLowerCase().replace(/'/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-    image.src = `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/${slug}.png`;
+    setItemIcon(image, item);
     image.onload = () => { fallback.hidden = true; };
-    image.onerror = () => { image.hidden = true; };
   } else {
     image.hidden = true;
   }
@@ -715,6 +659,70 @@ function updateItemDetail(itemId) {
   text.className = 'choice-description';
   text.textContent = item?.shortDesc || item?.desc || 'No held item.';
   container.append(iconWrap, text);
+}
+
+function itemIconPaths(item) {
+  const slug = item.name.toLowerCase().replace(/['’]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  return [...new Set([ITEM_ICON_OVERRIDES[item.id] || slug, item.id, '0'])].map(name => `/itemicons/${name}.png`);
+}
+
+function setItemIcon(image, item) {
+  const paths = itemIconPaths(item);
+  let nextPath = 0;
+  image.onerror = () => {
+    if (nextPath < paths.length) image.src = paths[nextPath++];
+    else image.hidden = true;
+  };
+  image.src = paths[nextPath++];
+}
+
+function renderItemPicker(selectedId, filter = '') {
+  const selectedItem = state.dex.items.find(item => item.id === selectedId);
+  const current = $('#item-select-current');
+  current.replaceChildren();
+  if (selectedItem) {
+    const image = document.createElement('img');
+    image.className = 'item-picker-icon';
+    image.alt = '';
+    setItemIcon(image, selectedItem);
+    current.append(image);
+  }
+  const label = document.createElement('span');
+  label.className = 'item-picker-label';
+  label.textContent = selectedItem?.name || 'No held item';
+  current.append(label);
+  $('#item-select-trigger').setAttribute('aria-label', `Held item: ${label.textContent}`);
+
+  const search = toId(filter);
+  const options = $('#item-select-options');
+  const selectedValue = $('#item-select').value;
+  const itemOptions = [{ id: '', name: 'No held item' }, ...state.dex.items]
+    .filter(item => !search || toId(item.name).includes(search));
+  options.replaceChildren(...itemOptions.map(item => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'item-select-option';
+    button.dataset.itemId = item.id;
+    button.setAttribute('role', 'option');
+    button.setAttribute('aria-selected', String(item.id === selectedValue));
+    if (item.id) {
+      const image = document.createElement('img');
+      image.className = 'item-picker-icon';
+      image.alt = '';
+      setItemIcon(image, item);
+      button.append(image);
+    } else {
+      const emptyIcon = document.createElement('span');
+      emptyIcon.className = 'item-picker-icon item-picker-empty-icon';
+      emptyIcon.setAttribute('aria-hidden', 'true');
+      emptyIcon.textContent = '—';
+      button.append(emptyIcon);
+    }
+    const optionLabel = document.createElement('span');
+    optionLabel.textContent = item.name;
+    button.append(optionLabel);
+    return button;
+  }));
 }
 
 function updateAbilityDetail(abilityName) {
@@ -736,7 +744,7 @@ function renderBaseStats(species) {
   container.replaceChildren();
   const total = Object.values(species.baseStats).reduce((sum, value) => sum + value, 0);
   $('#base-stat-total').textContent = `TOTAL ${total}`;
-  for (const [stat, label] of STAT_LABELS) {
+  for (const [stat, label] of STATS) {
     const row = document.createElement('div');
     row.className = 'base-stat-row';
     const name = document.createElement('span');
@@ -772,7 +780,7 @@ function renderMoves(learnset, set) {
   }
   set.moves = selectedMoves.slice(0, 4);
   syncHiddenPowerIvs(set); // picking "Hidden Power Fire" rewrites the IVs to the Fire spread
-  $('#learnset-note').textContent = `UP TO 4 · LEVEL ${state.facility === 'little-cup' ? 5 : 50} LEARNSET${hiddenPowerIvNote(set)}`;
+  $('#learnset-note').textContent = `UP TO 4 · LEVEL ${levelFor(state.facility)} LEARNSET${hiddenPowerIvNote(set)}`;
 
   for (let index = 0; index < 4; index += 1) {
     const moveName = set.moves[index] || '';
@@ -807,7 +815,6 @@ function renderMoves(learnset, set) {
       renderMoves(learnset, set);
       renderCalculatedStats(set, getSpecies(set)); // IVs may have changed
       renderRoster();
-      persistTeam();
     });
     row.append(slot, select, info);
     moveList.append(row);
@@ -817,7 +824,7 @@ function renderMoves(learnset, set) {
 function renderEvs(set) {
   const evList = $('#ev-list');
   evList.replaceChildren();
-  for (const [stat, label] of STAT_LABELS) {
+  for (const [stat, label] of STATS) {
     const wrapper = document.createElement('div');
     wrapper.className = 'ev-control';
     const caption = document.createElement('label');
@@ -828,7 +835,7 @@ function renderEvs(set) {
     input.className = 'ev-input';
     input.type = 'number';
     input.min = '0';
-    input.max = '255';
+    input.max = String(MAX_STAT_EV);
     input.step = '1';
     input.value = String(set.evs[stat] || 0);
     input.addEventListener('input', () => {
@@ -836,13 +843,12 @@ function renderEvs(set) {
       const otherTotal = Object.entries(set.evs)
         .filter(([otherStat]) => otherStat !== stat)
         .reduce((total, [, value]) => total + Number(value || 0), 0);
-      const maxForStat = Math.min(255, Math.max(0, 508 - otherTotal));
+      const maxForStat = Math.min(MAX_STAT_EV, Math.max(0, MAX_TOTAL_EV - otherTotal));
       const value = Number.isFinite(requested) ? Math.min(maxForStat, Math.max(0, Math.trunc(requested))) : 0;
       set.evs[stat] = value;
       input.value = String(value);
       renderEvTotal(set);
       renderCalculatedStats(set, getSpecies(set));
-      persistTeam();
     });
     wrapper.append(caption, input);
     evList.append(wrapper);
@@ -853,30 +859,29 @@ function renderEvs(set) {
 function renderEvTotal(set) {
   const total = Object.values(set.evs).reduce((sum, value) => sum + Number(value || 0), 0);
   const element = $('#ev-total');
-  element.textContent = `${total} / 508 EVS`;
-  element.classList.toggle('over-limit', total > 508);
+  element.textContent = `${total} / ${MAX_TOTAL_EV} EVS`;
+  element.classList.toggle('over-limit', total > MAX_TOTAL_EV);
 }
 
-function calculateLevelStats(set, species, level = 50) {
+function calculateLevelStats(set, species, level = levelFor('tower')) {
   const nature = state.dex.natures.find(entry => toId(entry.name) === toId(set.nature));
-  return Object.fromEntries(STAT_LABELS.map(([stat]) => {
+  return Object.fromEntries(STATS.map(([stat]) => {
     const base = species.baseStats[stat];
-    const iv = Number(set.ivs[stat] ?? 31);
+    const iv = Number(set.ivs[stat] ?? MAX_IV);
     const ev = Number(set.evs[stat] || 0);
-    const baseValue = Math.floor(((2 * base + iv + Math.floor(ev / 4)) * level) / 100);
     if (species.id === 'shedinja' && stat === 'hp') return [stat, 1];
-    if (stat === 'hp') return [stat, baseValue + level + 10];
+    if (stat === 'hp') return [stat, Math.floor(((2 * base + iv + Math.floor(ev / 4)) * level) / 100) + level + 10];
     const natureMultiplier = nature?.plus === stat ? 1.1 : nature?.minus === stat ? 0.9 : 1;
-    return [stat, Math.floor((baseValue + 5) * natureMultiplier)];
+    return [stat, gen3Stat(base, level, { iv, ev, nature: natureMultiplier })];
   }));
 }
 
 function renderCalculatedStats(set, species) {
   const container = $('#calculated-stats');
   if (!container || !species) return;
-  const level = state.facility === 'little-cup' ? 5 : 50;
+  const level = levelFor(state.facility);
   const values = calculateLevelStats(set, species, level);
-  container.replaceChildren(...STAT_LABELS.map(([stat, label]) => {
+  container.replaceChildren(...STATS.map(([stat, label]) => {
     const chip = document.createElement('span');
     chip.className = 'calculated-stat';
     const name = document.createElement('span');
@@ -888,9 +893,84 @@ function renderCalculatedStats(set, species) {
   }));
 }
 
+function closeItemPicker(returnFocus = false) {
+  $('#item-select-menu').hidden = true;
+  $('#item-select-trigger').setAttribute('aria-expanded', 'false');
+  if (returnFocus) $('#item-select-trigger').focus();
+}
+
+function openItemPicker() {
+  const search = $('#item-search');
+  $('#item-select-menu').hidden = false;
+  $('#item-select-trigger').setAttribute('aria-expanded', 'true');
+  search.value = '';
+  renderItemPicker($('#item-select').value);
+  search.focus();
+}
+
+function bindItemPickerEvents() {
+  const picker = $('#item-picker');
+  const trigger = $('#item-select-trigger');
+  const search = $('#item-search');
+  const options = $('#item-select-options');
+  const select = $('#item-select');
+
+  trigger.addEventListener('click', () => {
+    if ($('#item-select-menu').hidden) openItemPicker();
+    else closeItemPicker();
+  });
+  trigger.addEventListener('keydown', event => {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      openItemPicker();
+    }
+  });
+  search.addEventListener('input', () => renderItemPicker(select.value, search.value));
+  search.addEventListener('keydown', event => {
+    const optionButtons = options.querySelectorAll('.item-select-option');
+    if (event.key === 'ArrowDown' && optionButtons.length) {
+      event.preventDefault();
+      optionButtons[0].focus();
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      closeItemPicker(true);
+    } else if (event.key === 'Enter' && optionButtons.length) {
+      event.preventDefault();
+      optionButtons[0].click();
+    }
+  });
+  options.addEventListener('click', event => {
+    const optionButton = event.target.closest('.item-select-option');
+    if (!optionButton) return;
+    select.value = optionButton.dataset.itemId;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  options.addEventListener('keydown', event => {
+    const optionButtons = [...options.querySelectorAll('.item-select-option')];
+    const currentIndex = optionButtons.indexOf(event.target.closest('.item-select-option'));
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      closeItemPicker(true);
+    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const direction = event.key === 'ArrowDown' ? 1 : -1;
+      optionButtons[(currentIndex + direction + optionButtons.length) % optionButtons.length]?.focus();
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      optionButtons[0]?.focus();
+    } else if (event.key === 'End') {
+      event.preventDefault();
+      optionButtons[optionButtons.length - 1]?.focus();
+    }
+  });
+  document.addEventListener('pointerdown', event => {
+    if (!event.composedPath().includes(picker)) closeItemPicker();
+  });
+}
 
 
 function bindEditorEvents() {
+  bindItemPickerEvents();
   $('#species-search').addEventListener('input', renderSpeciesOptions);
   $('#species-type-filter').addEventListener('change', renderSpeciesOptions);
   $('#species-move-filter').addEventListener('change', () => {
@@ -901,31 +981,28 @@ function bindEditorEvents() {
   $('#nickname-input').addEventListener('input', event => {
     state.team[state.selected].name = event.target.value.slice(0, 18);
     renderRoster();
-    persistTeam();
   });
   $('#item-select').addEventListener('change', event => {
     const item = state.dex.items.find(entry => entry.id === event.target.value);
     state.team[state.selected].item = item?.name || '';
+    renderItemPicker(event.target.value);
+    closeItemPicker(true);
     updateItemDetail(event.target.value);
     renderRoster();
-    persistTeam();
   });
   $('#ability-select').addEventListener('change', event => {
     state.team[state.selected].ability = event.target.value;
     updateAbilityDetail(event.target.value);
-    persistTeam();
   });
   $('#nature-select').addEventListener('change', event => {
     state.team[state.selected].nature = event.target.value;
     renderCalculatedStats(state.team[state.selected], getSpecies(state.team[state.selected]));
-    persistTeam();
   });
   $('#shiny-toggle').addEventListener('change', event => {
     const set = state.team[state.selected];
     set.shiny = event.target.checked;
     setPokemonSprite($('#editor-sprite'), { ...getSpecies(set), shiny: set.shiny });
     renderRoster();
-    persistTeam();
   });
   $('#sample-team').addEventListener('click', () => {
     state.team = ensureTeamDefaults(clone(SAMPLE_TEAM));
@@ -935,34 +1012,10 @@ function bindEditorEvents() {
     $('#species-move-filter').value = '';
     $('#species-sort-stat').value = 'name';
     $('#species-sort-direction').value = 'asc';
-    persistTeam();
     renderRoster();
     renderEditor().catch(error => showToast(error.message));
   });
 }
-
-/**async function checkTeam() {
-  if (state.team.length !== 6) return 'Your team needs exactly six Pokémon.';
-  const level = state.facility === 'little-cup' ? 5 : 50;
-  const speciesIds = state.team.map(set => toId(set.species));
-  if (new Set(speciesIds).size !== 6) return 'A team cannot use the same species more than once.';
-  await Promise.all(state.team.map(set => loadLearnset(getSpecies(set), level)));
-  for (const set of state.team) {
-    const species = getSpecies(set);
-    if (!species) return `${set.species} is not available in Generation 3.`;
-    if (state.facility === 'little-cup' && species.tier !== 'LC') return `${species.name} is not eligible for Little Cup.`;
-    if (set.level !== level) return `${species.name} must be level ${level} in this facility.`;
-    if (!set.ability || !species.abilities.includes(set.ability)) return `Choose a valid ability for ${species.name}.`;
-    if (set.moves.length < 1 || set.moves.length > 4 || set.moves.some(move => !move)) return `Choose at least one move for ${species.name}.`;
-    if (new Set(set.moves.map(toId)).size !== set.moves.length) return `${species.name} cannot use the same move twice.`;
-    if (Object.values(set.evs).some(value => value < 0 || value > 255)) return `${species.name} has an invalid EV value.`;
-    if (Object.values(set.evs).reduce((sum, value) => sum + value, 0) > 508) return `${species.name} has more than 508 EVs.`;
-    const learnable = new Set((state.learnsets.get(`${species.id}:${level}`) || []).map(move => move.id));
-    if (set.moves.some(move => !learnable.has(toId(move)))) return `${species.name} has a move it cannot learn in Generation 3.`;
-  }
-  return null;
-}
-  **/
 
 function formatName(pokemon) {
   return pokemon.name && pokemon.name !== pokemon.species ? pokemon.name : pokemon.species;
@@ -1015,29 +1068,80 @@ function positionBattleHud(prefix) {
   hud.style.transform = `translateX(${horizontalTransform})`;
 }
 
+// The battle window must leave room for the hazard row under the Pokémon's feet. If the window (or the live
+// feed covering its lower edge) does not, the window grows taller instead of hiding the hazards.
+const HAZARD_ROOM_MARGIN_PX = 8;
+const BATTLE_WINDOW_MAX_GROWTH_PX = 120;
+
+// The lowest screen y that is really part of the battle window: the arena's bottom edge, or the top of the
+// live feed panel if that panel overlaps the arena.
+function battleWindowBottom() {
+  const arena = $('#arena');
+  const arenaRect = arena.getBoundingClientRect();
+  let feed = $('#battle-log');
+  while (feed.parentElement && !feed.parentElement.contains(arena)) feed = feed.parentElement;
+  const feedTop = feed.getBoundingClientRect().top;
+  return feedTop > arenaRect.top && feedTop < arenaRect.bottom ? feedTop : arenaRect.bottom;
+}
+
+function resetBattleWindow() {
+  const arena = $('#arena');
+  arena.style.minHeight = '';
+  delete arena.dataset.extraHeight;
+}
+
+// Makes the arena `px` taller (up to a limit). Returns a function that undoes it, or null if it can't grow.
+function growBattleWindow(px) {
+  const arena = $('#arena');
+  const grown = Number(arena.dataset.extraHeight) || 0;
+  const add = Math.min(Math.ceil(px), BATTLE_WINDOW_MAX_GROWTH_PX - grown);
+  if (add < 1) return null;
+  const previousMinHeight = arena.style.minHeight;
+  arena.style.minHeight = `${Math.round(arena.getBoundingClientRect().height + add)}px`;
+  arena.dataset.extraHeight = String(grown + add);
+  return () => {
+    arena.style.minHeight = previousMinHeight;
+    arena.dataset.extraHeight = String(grown);
+  };
+}
+
 function positionBattleFieldVisuals(prefix) {
   const side = $(`#${prefix}-sprite`).closest('.battle-side');
   const sprite = $(`#${prefix}-sprite`);
   const hazards = $(`#${prefix}-hazards`);
   if (!side || !sprite || sprite.hidden || !hazards || hazards.hidden) return;
 
-  const sideRect = side.getBoundingClientRect();
-  const spriteRect = sprite.getBoundingClientRect();
+  let sideRect = side.getBoundingClientRect();
+  let spriteRect = sprite.getBoundingClientRect();
   if (!sideRect.width || !sideRect.height || !spriteRect.width || !spriteRect.height) return;
   const width = Math.max(0, Math.min(170, sideRect.width - 8));
   const height = hazards.offsetHeight || 42;
+  const enemyLayerOffset = prefix === 'opponent' ? 26 : 0;
+  const shortfall = () => {
+    spriteRect = sprite.getBoundingClientRect();
+    return spriteRect.bottom + enemyLayerOffset + height / 2 + HAZARD_ROOM_MARGIN_PX - battleWindowBottom();
+  };
+  const missing = shortfall();
+  if (missing > 0) {
+    const undo = growBattleWindow(missing);
+    // Only keep the extra height if it actually made room (some layouts move the sprite down with it).
+    if (undo && shortfall() >= missing - 1) undo();
+    else if (undo) {
+      positionBattleHud('player');
+      positionBattleHud('opponent');
+    }
+    sideRect = side.getBoundingClientRect();
+    spriteRect = sprite.getBoundingClientRect();
+  }
   const centerX = spriteRect.left + spriteRect.width / 2 - sideRect.left;
   const left = Math.max(width / 2 + 4, Math.min(sideRect.width - width / 2 - 4, centerX));
-  const enemyLayerOffset = prefix === 'opponent' ? 26 : 0;
-  const arenaBottom = $('#arena').getBoundingClientRect().bottom;
-  const maxTop = Math.max(0, arenaBottom - sideRect.top - height);
+  const maxTop = Math.max(0, battleWindowBottom() - sideRect.top - height - HAZARD_ROOM_MARGIN_PX);
   const top = Math.max(0, Math.min(maxTop,
     spriteRect.bottom - sideRect.top - height / 2 + enemyLayerOffset));
   hazards.style.width = `${width}px`;
   hazards.style.left = `${left}px`;
   hazards.style.top = `${top}px`;
 }
-
 function positionFieldScreenBadge(prefix) {
   const header = $('.arena-top');
   const sprite = $(`#${prefix}-sprite`);
@@ -1064,6 +1168,7 @@ function positionBattleFieldVisualsAll() {
   for (const prefix of ['player', 'opponent']) {
     positionBattleFieldVisuals(prefix);
     positionFieldScreenBadge(prefix);
+    positionVolatileVisuals(prefix);
   }
 }
 
@@ -1079,11 +1184,11 @@ function renderSide(side, pokemon, prefix) {
   nameElement.textContent = formatName(pokemon);
   const hpPercent = pokemon.maxhp ? Math.max(0, Math.min(100, Math.round((pokemon.hp / pokemon.maxhp) * 100))) : 0;
   hp.textContent = `${hpPercent}%`;
-  status.textContent = pokemon.status ? statusName(pokemon.status) : '—';
+  status.textContent = pokemon.status ? battleStatusCode(pokemon.status) : '—';
   status.className = `battle-status${pokemon.status ? ` status-${pokemon.status}` : ''}`;
+  status.title = pokemon.status ? statusName(pokemon.status) : '';
   renderBattleEffects(pokemon, $(`#${prefix}-effects`));
-  renderBattleVolatileVisuals(pokemon, prefix);
-  renderBattleStatTooltip(pokemon, prefix);
+  setHoverPokemon(pokemon, prefix);
   setHealthBar(health, pokemon);
   const isPlayer = prefix === 'player';
   sprite.classList.remove('fainting', 'recalling', 'pokemon-entering');
@@ -1091,6 +1196,7 @@ function renderSide(side, pokemon, prefix) {
   setPokemonSprite(sprite, pokemon, isPlayer);
   sprite.hidden = Boolean(pokemon.fainted);
   sprite.alt = pokemon.species;
+  renderBattleVolatileVisuals(pokemon, prefix);
   positionBattleHud(prefix);
   positionBattleFieldVisuals(prefix);
   positionFieldScreenBadge(prefix);
@@ -1112,59 +1218,17 @@ window.addEventListener('resize', () => {
   if (!state.battle) return;
   cancelAnimationFrame(battleHudResizeFrame);
   battleHudResizeFrame = requestAnimationFrame(() => {
+    resetBattleWindow(); // the natural height changed with the screen; grow again only if hazards still need it
     positionBattleHud('player');
     positionBattleHud('opponent');
     positionBattleFieldVisualsAll();
   });
 });
 
-function renderBattleStatTooltip(pokemon, prefix) {
-  const side = $(`#${prefix}-sprite`).closest('.battle-side');
-  let tooltip = side.querySelector('.battle-stat-tooltip');
-  if (!tooltip) {
-    tooltip = document.createElement('div');
-    tooltip.className = 'battle-stat-tooltip';
-    tooltip.setAttribute('role', 'tooltip');
-    side.append(tooltip);
-  }
-  tooltip.replaceChildren();
-  const heading = document.createElement('b');
-  if (prefix === 'opponent') {
-    heading.textContent = `${pokemon.species} · REVEALED MOVES`;
-    tooltip.append(heading);
-    const moves = pokemon.moves || [];
-    if (!moves.length) {
-      const unknown = document.createElement('span');
-      unknown.className = 'battle-stat-row battle-stat-move';
-      unknown.textContent = 'No moves revealed yet';
-      tooltip.append(unknown);
-    } else {
-      for (const move of moves) {
-        const row = document.createElement('span');
-        row.className = 'battle-stat-row battle-stat-move';
-        row.textContent = move.name;
-        tooltip.append(row);
-      }
-    }
-    return;
-  }
-  heading.textContent = `${pokemon.species} · CURRENT STATS`;
-  tooltip.append(heading);
-  const names = { hp: 'HP', atk: 'Attack', def: 'Defense', spa: 'Sp. Atk', spd: 'Sp. Def', spe: 'Speed' };
-  for (const stat of ['hp', 'atk', 'def', 'spa', 'spd', 'spe']) {
-    const row = document.createElement('span');
-    const stage = pokemon.boosts?.[stat] || 0;
-    row.className = `battle-stat-row${stage > 0 ? ' stage-up' : stage < 0 ? ' stage-down' : ''}`;
-    const label = document.createElement('span'); label.textContent = names[stat];
-    const value = document.createElement('b'); value.textContent = String(pokemon.stats?.[stat] ?? '—');
-    row.append(label, value);
-    if (stage) {
-      const stages = document.createElement('small');
-      stages.textContent = `${stage > 0 ? '+' : ''}${stage} stage${Math.abs(stage) === 1 ? '' : 's'}`;
-      row.append(stages);
-    }
-    tooltip.append(row);
-  }
+// Remembers the Pokémon each side of the arena is showing right now; the hover card reads it.
+function setHoverPokemon(pokemon, prefix) {
+  hoverPokemon[prefix] = pokemon;
+  if (hoverCard.key === `active:${prefix}`) refreshHoverCard();
 }
 
 function renderFieldState(field = {}) {
@@ -1280,13 +1344,7 @@ function renderHazards(hazards, container) {
   container.replaceChildren();
   container.hidden = !hazards.length;
   for (const hazard of hazards) {
-    const images = hazard.id === 'stealthrock'
-      ? ['rock1.png', 'rock2.png', 'rock3.png']
-      : hazard.id === 'toxicspikes'
-        ? Array(Math.max(1, Math.min(2, hazard.layers || 1))).fill('poisoncaltrop.png')
-        : hazard.id === 'stickyweb'
-          ? ['web.png']
-          : Array(Math.max(1, Math.min(3, hazard.layers || 1))).fill('caltrop.png');
+    const images = FIELD_EFFECTS[hazard.id]?.images?.(hazard.layers) ?? [];
     images.forEach((asset, index) => {
       const image = document.createElement('img');
       image.className = `showdown-hazard hazard-${hazard.id}`;
@@ -1306,7 +1364,7 @@ function renderHazards(hazards, container) {
   }
 }
 
-function triggerMoveVisual(line, transitioning = false) {
+function triggerMoveVisual(line, transitioning = false, userCandidates = []) {
   const parts = line.split('|');
   const userSide = parts[2]?.startsWith('p1') ? 'player' : 'opponent';
   const defaultTargetSide = userSide === 'player' ? 'opponent' : 'player';
@@ -1314,12 +1372,20 @@ function triggerMoveVisual(line, transitioning = false) {
   const targetSide = targetSlot ? (targetSlot === '1' ? 'player' : 'opponent') : defaultTargetSide;
   const animationMoveId = toId(parts.find(part => part.startsWith('[anim] '))?.slice(7) || parts[3]);
   const move = state.movesById.get(animationMoveId) || state.movesById.get(toId(parts[3]));
-  if (!move) return;
+  if (!move) return 0;
   const target = ['self', 'allySide'].includes(move.target) ? userSide : targetSide;
-  playShowdownMove(animationMoveId, userSide, target, {
+  // The log only says "Hidden Power"; the Pokémon's own Hidden Power type picks the animation.
+  let animationId = animationMoveId;
+  if (animationMoveId === 'hiddenpower') {
+    const hiddenPower = userCandidates.map(mon => mon?.moves?.find(entry => entry.id === 'hiddenpower')).find(entry => entry?.type);
+    const typedId = hiddenPower ? `hiddenpower${toId(hiddenPower.type)}` : '';
+    if (typedId && window.BattleMoveAnims?.[typedId]) animationId = typedId;
+  }
+  // Returns how long the animation lasts (ms) so the log can wait for it to finish.
+  return playShowdownMove(animationId, userSide, target, {
     keepAttackerHome: animationMoveId === 'extremespeed' ||
       (transitioning && ['meteormash', 'doubleedge'].includes(animationMoveId)),
-  });
+  }) || 0;
 }
 
 function triggerMovePreparation(line, side, stack = 0) {
@@ -1372,25 +1438,52 @@ function renderBattleEffects(pokemon, container) {
     stage.title = `${statName(stat)} ${value > 0 ? 'raised' : 'lowered'} ${Math.abs(value)} ${Math.abs(value) === 1 ? 'stage' : 'stages'}`;
     container.append(stage);
   }
-  if (pokemon.volatiles?.leechseed) {
-    const seeded = document.createElement('span');
-    seeded.className = 'effect-chip effect-volatile effect-negative';
-    seeded.textContent = 'SEEDED';
-    seeded.title = 'Leech Seed is active';
-    container.append(seeded);
-  }
-  if (pokemon.volatiles?.endure) {
-    const endure = document.createElement('span');
-    endure.className = 'effect-chip effect-volatile effect-positive';
-    endure.textContent = 'ENDURE';
-    endure.title = 'Endure is active this turn';
-    container.append(endure);
+  // One chip per active volatile effect that has chip text in VOLATILE_EFFECTS (battle-data.js).
+  for (const id of VOLATILE_IDS) {
+    const chip = VOLATILE_EFFECTS[id].chip;
+    if (!chip || !pokemon.volatiles?.[id]) continue;
+    const element = document.createElement('span');
+    element.className = `effect-chip effect-volatile effect-${chip.tone}`;
+    element.textContent = chip.label;
+    element.title = chip.title;
+    container.append(element);
   }
 }
 
-function renderBattleVolatileVisuals(pokemon, prefix) {
-  const sprite = $(`#${prefix}-sprite`);
-  const side = sprite.closest('.battle-side');
+// ---- Volatile visuals: the little pictures that go with an effect (seed orbs, the Substitute doll) ----
+// Styles for the pieces below live here, next to the code that builds them.
+const BATTLE_EFFECT_CSS = `
+.substitute-doll { position: absolute; z-index: 5; pointer-events: none; transform: translateX(-50%); transition: opacity .25s ease, translate .25s ease; }
+.substitute-doll img { display: block; height: 100%; width: auto; image-rendering: pixelated; }
+.substitute-doll.entering img { animation: substitute-drop .5s ease-out both; }
+.substitute-doll.leaving img { animation: substitute-lift .5s ease-in both; }
+.substitute-doll.hit img { animation: substitute-hit .28s ease-in-out; }
+.battle-volatile-layer.sub-aside .substitute-doll { opacity: .5; translate: var(--sub-aside-shift, -50px) 0; }
+#player-sprite.has-substitute, #opponent-sprite.has-substitute { opacity: .3; }
+@keyframes substitute-drop { from { opacity: 0; transform: translateY(-50px); } to { opacity: 1; transform: none; } }
+@keyframes substitute-lift { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(-50px); } }
+@keyframes substitute-hit { 0%, 100% { transform: none; } 25% { transform: translateX(-4px) rotate(-3deg); } 75% { transform: translateX(4px) rotate(3deg); } }
+@media (prefers-reduced-motion: reduce) { .substitute-doll img { animation: none !important; } }
+`;
+function injectStyles(id, css) {
+  if (document.getElementById(id)) return;
+  const style = document.createElement('style');
+  style.id = id;
+  style.textContent = css;
+  document.head.append(style);
+}
+injectStyles('battle-effect-styles', BATTLE_EFFECT_CSS);
+
+// Used when the substitute sprite is not in /sprites/gen5, so there is always a doll to show.
+const SUBSTITUTE_FALLBACK_SRC = `data:image/svg+xml;utf8,${encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 48"><g stroke="#5b4a3a" stroke-width="2" fill="#e8c98a" stroke-linejoin="round">' +
+  '<ellipse cx="7" cy="32" rx="4" ry="6"/><ellipse cx="33" cy="32" rx="4" ry="6"/><rect x="9" y="26" width="22" height="16" rx="7"/>' +
+  '<ellipse cx="20" cy="16" rx="13" ry="12"/></g><circle cx="15" cy="15" r="2" fill="#2b2118"/><circle cx="25" cy="15" r="2" fill="#2b2118"/>' +
+  '<path d="M16 21q4 3 8 0" stroke="#2b2118" stroke-width="1.5" fill="none"/></svg>',
+)}`;
+const SEED_ORB_OFFSETS = [[-25, -26], [28, -18], [7, 17]];
+
+function getVolatileLayer(side, prefix) {
   let layer = side.querySelector('.battle-volatile-layer');
   if (!layer) {
     layer = document.createElement('div');
@@ -1398,23 +1491,121 @@ function renderBattleVolatileVisuals(pokemon, prefix) {
     layer.setAttribute('aria-hidden', 'true');
     side.append(layer);
   }
-  layer.replaceChildren();
-  if (!pokemon.volatiles?.leechseed || sprite.hidden) return;
+  layer.style.setProperty('--sub-aside-shift', prefix === 'player' ? '-50px' : '50px');
+  return layer;
+}
+
+// How each named visual in VOLATILE_EFFECTS appears and disappears. Positions are set by positionVolatileVisuals.
+const VOLATILE_VISUALS = {
+  seeds: {
+    add(layer) {
+      SEED_ORB_OFFSETS.forEach(([dx, dy], index) => {
+        const orb = document.createElement('img');
+        orb.className = 'leech-seed-orb';
+        orb.src = '/vendor/showdown/fx/energyball.png';
+        orb.alt = '';
+        orb.dataset.dx = String(dx);
+        orb.dataset.dy = String(dy);
+        orb.style.setProperty('--orb-index', String(index));
+        layer.append(orb);
+      });
+    },
+    remove(layer) {
+      layer.querySelectorAll('.leech-seed-orb').forEach(orb => orb.remove());
+    },
+  },
+  substitute: {
+    add(layer, prefix, { animate }) {
+      const doll = document.createElement('div');
+      doll.className = `substitute-doll${animate ? ' entering' : ''}`;
+      const image = document.createElement('img');
+      image.alt = '';
+      image.src = `/sprites/gen5/${prefix === 'player' ? 'gen5ani-back' : 'gen5ani'}/substitute.gif`;
+      image.onerror = () => { image.onerror = null; image.src = SUBSTITUTE_FALLBACK_SRC; };
+      doll.append(image);
+      layer.append(doll);
+    },
+    remove(layer, prefix, { animate }) {
+      const doll = layer.querySelector('.substitute-doll:not(.leaving)');
+      if (!doll) return;
+      if (!animate) { doll.remove(); return; }
+      doll.classList.remove('entering', 'hit');
+      doll.classList.add('leaving');
+      setTimeout(() => doll.remove(), 550);
+    },
+  },
+};
+
+// Brings a side's visuals in line with its Pokémon's volatile effects. Only what changed is added or
+// removed, so the final end-of-turn render never replays an animation that already played.
+function renderBattleVolatileVisuals(pokemon, prefix, { animate = false } = {}) {
+  const sprite = $(`#${prefix}-sprite`);
+  const side = sprite.closest('.battle-side');
+  const layer = getVolatileLayer(side, prefix);
+  const active = sprite.hidden ? [] : VOLATILE_IDS.filter(id => VOLATILE_EFFECTS[id].visual && pokemon?.volatiles?.[id]);
+  const previous = (layer.dataset.visuals || '').split(',').filter(Boolean);
+  for (const id of previous) {
+    if (!active.includes(id)) VOLATILE_VISUALS[VOLATILE_EFFECTS[id].visual]?.remove(layer, prefix, { animate });
+  }
+  for (const id of active) {
+    if (!previous.includes(id)) VOLATILE_VISUALS[VOLATILE_EFFECTS[id].visual]?.add(layer, prefix, { animate });
+  }
+  layer.dataset.visuals = active.join(',');
+  if (!active.includes('substitute')) layer.classList.remove('sub-aside');
+  sprite.classList.toggle('has-substitute', active.includes('substitute') && !layer.classList.contains('sub-aside'));
+  positionVolatileVisuals(prefix);
+}
+
+function positionVolatileVisuals(prefix) {
+  const sprite = $(`#${prefix}-sprite`);
+  const side = sprite.closest('.battle-side');
+  const layer = side?.querySelector('.battle-volatile-layer');
+  if (!layer || sprite.hidden) return;
   const sideRect = side.getBoundingClientRect();
   const spriteRect = sprite.getBoundingClientRect();
+  if (!spriteRect.width || !spriteRect.height) return;
   const centerX = spriteRect.left + spriteRect.width / 2 - sideRect.left;
   const centerY = spriteRect.top + spriteRect.height / 2 - sideRect.top;
-  const offsets = [[-25, -26], [28, -18], [7, 17]];
-  offsets.forEach(([dx, dy], index) => {
-    const orb = document.createElement('img');
-    orb.className = 'leech-seed-orb';
-    orb.src = '/vendor/showdown/fx/energyball.png';
-    orb.alt = '';
-    orb.style.left = `${centerX + dx - 9}px`;
-    orb.style.top = `${centerY + dy - 9}px`;
-    orb.style.setProperty('--orb-index', String(index));
-    layer.append(orb);
+  layer.querySelectorAll('.leech-seed-orb').forEach(orb => {
+    orb.style.left = `${centerX + Number(orb.dataset.dx) - 9}px`;
+    orb.style.top = `${centerY + Number(orb.dataset.dy) - 9}px`;
   });
+  const doll = layer.querySelector('.substitute-doll');
+  if (doll) {
+    const height = Math.max(44, Math.min(84, spriteRect.height * 0.5));
+    doll.style.height = `${height}px`;
+    doll.style.left = `${centerX}px`;
+    doll.style.top = `${spriteRect.bottom - sideRect.top - height + 6}px`;
+  }
+}
+
+function clearBattleVolatileVisuals(prefix) {
+  const sprite = $(`#${prefix}-sprite`);
+  const layer = sprite.closest('.battle-side')?.querySelector('.battle-volatile-layer');
+  if (layer) {
+    layer.replaceChildren();
+    layer.dataset.visuals = '';
+    layer.classList.remove('sub-aside');
+  }
+  sprite.classList.remove('has-substitute');
+}
+
+// A Pokémon behind a Substitute steps out to use a move (the doll slides aside) and goes back after.
+function setSubstituteAside(prefix, aside) {
+  const sprite = $(`#${prefix}-sprite`);
+  const layer = sprite.closest('.battle-side')?.querySelector('.battle-volatile-layer');
+  if (!layer || !(layer.dataset.visuals || '').split(',').includes('substitute')) return;
+  layer.classList.toggle('sub-aside', aside);
+  sprite.classList.toggle('has-substitute', !aside);
+}
+
+function pulseSubstitute(prefix) {
+  const doll = $(`#${prefix}-sprite`).closest('.battle-side')?.querySelector('.substitute-doll:not(.leaving)');
+  if (!doll) return;
+  doll.classList.remove('entering', 'hit');
+  void doll.offsetWidth; // restart the animation if it is hit twice in a row
+  doll.classList.add('hit');
+  setTimeout(() => doll.classList.remove('hit'), 300);
 }
 
 function statusName(status) {
@@ -1422,6 +1613,261 @@ function statusName(status) {
     brn: 'BURN', frz: 'FROZEN', par: 'PARALYSIS',
     psn: 'POISON', slp: 'SLEEP', tox: 'TOXIC',
   })[status] || titleCase(status).toUpperCase();
+}
+
+function battleStatusCode(status) {
+  return ({
+    brn: 'BRN', frz: 'FRZ', par: 'PAR', psn: 'PSN',
+    slp: 'SLP', tox: 'TOX',
+  })[status] || statusName(status);
+}
+
+// ---- Hover card: ONE tooltip for the Pokémon in the arena and for the team icons -----------
+// It lives on <body> with position: fixed, so no panel, overflow clip or the live feed can cover it.
+// The player's team icons and the arena Pokémon show the same card: stats, item, ability and moves.
+const HOVER_CARD_CSS = `
+#hover-card { position: fixed; left: 0; top: 0; z-index: 10000; min-width: 190px; max-width: min(300px, calc(100vw - 16px));
+  max-height: calc(100vh - 16px); overflow-x: hidden; overflow-y: auto; padding: 10px 12px; border: 1px solid rgba(255, 255, 255, .22); border-radius: 8px;
+  background: rgba(12, 16, 26, .97); color: #eef2f7; font: 12px/1.4 system-ui, sans-serif; box-shadow: 0 8px 24px rgba(0, 0, 0, .5);
+  pointer-events: none; }
+#hover-card[hidden] { display: none; }
+#hover-card .hc-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+#hover-card .hc-name { font-size: 13px; font-weight: 700; }
+#hover-card .hc-meta { font-size: 11px; opacity: .75; white-space: nowrap; }
+#hover-card .hc-section { margin-top: 8px; padding-top: 6px; border-top: 1px solid rgba(255, 255, 255, .12); }
+#hover-card .hc-label { display: block; margin-bottom: 3px; font-size: 10px; letter-spacing: .08em; opacity: .6; }
+#hover-card .hc-row { display: flex; justify-content: space-between; gap: 16px; }
+#hover-card .hc-row small { margin-left: 6px; font-weight: 400; opacity: .85; }
+#hover-card .hc-ability-name { font-weight: 600; }
+#hover-card .hc-ability-desc { line-height: 1.35; }
+#hover-card .stage-up b { color: var(--acid, #b6f23d); }
+#hover-card .stage-down b { color: var(--coral, #ff6b5e); }
+#hover-card .hc-pp { font-variant-numeric: tabular-nums; opacity: .75; }
+#hover-card .hc-move-empty { opacity: .55; }
+#hover-card .hc-empty { opacity: .65; }
+#hover-card .hc-note { margin-top: 2px; font-size: 10px; opacity: .6; }
+`;
+injectStyles('hover-card-styles', HOVER_CARD_CSS);
+
+const hoverPokemon = { player: null, opponent: null }; // what each side of the arena shows right now
+const hoverCard = { key: null, zone: null, targets: null }; // the card that is open, if any
+const revealedOpponentAbilities = new Map();
+
+function makeEl(tag, className = '', text = '') {
+  const element = document.createElement(tag);
+  if (className) element.className = className;
+  if (text) element.textContent = text;
+  return element;
+}
+
+function hoverSection(label) {
+  const section = makeEl('div', 'hc-section');
+  section.append(makeEl('span', 'hc-label', label));
+  return section;
+}
+
+// What the card says. The player's own Pokémon get stats, item, ability and moves with PP; the opponent's
+// only what has been revealed (HP, possible abilities, and moves it has used).
+function pokemonHoverContent(pokemon, { opponent = false } = {}) {
+  const content = document.createDocumentFragment();
+  const ratio = pokemon.maxhp > 0 ? Math.round((pokemon.hp / pokemon.maxhp) * 100) : 0;
+  const condition = pokemon.fainted ? 'Fainted' : opponent ? `${ratio}% HP` : `${pokemon.hp}/${pokemon.maxhp} HP`;
+  const head = makeEl('div', 'hc-head');
+  head.append(
+    makeEl('span', 'hc-name', pokemon.species),
+    makeEl('span', 'hc-meta', [opponent ? '' : `Lv ${pokemon.level}`, condition, pokemon.status ? statusName(pokemon.status) : ''].filter(Boolean).join(' · ')),
+  );
+  content.append(head);
+  if (!opponent) {
+    const stats = hoverSection('STATS');
+    for (const [stat, label] of STATS) {
+      const stage = pokemon.boosts?.[stat] || 0;
+      const row = makeEl('div', `hc-row${stage > 0 ? ' stage-up' : stage < 0 ? ' stage-down' : ''}`);
+      const value = makeEl('b', '', String(pokemon.stats?.[stat] ?? '—'));
+      if (stage) value.append(makeEl('small', '', `${stage > 0 ? '+' : ''}${stage}`));
+      row.append(makeEl('span', '', label), value);
+      stats.append(row);
+    }
+    const item = hoverSection('ITEM');
+    item.append(makeEl('div', '', pokemon.item || 'None'));
+    content.append(stats, item);
+  }
+  const abilities = pokemonAbilitySection(pokemon, opponent);
+  if (abilities) content.append(abilities);
+  const moves = hoverSection(opponent ? 'REVEALED MOVES' : 'MOVES');
+  const list = Array.isArray(pokemon.moves) ? pokemon.moves : [];
+  if (!list.length) moves.append(makeEl('div', 'hc-empty', opponent ? 'No moves revealed yet' : 'Move details unavailable'));
+  for (const move of list) {
+    const row = makeEl('div', `hc-row hc-move${!opponent && move.pp === 0 ? ' hc-move-empty' : ''}`);
+    row.append(makeEl('span', '', moveDisplayName(move)));
+    if (!opponent) row.append(makeEl('span', 'hc-pp', `${move.pp}/${move.maxpp} PP`));
+    moves.append(row);
+  }
+  content.append(moves);
+  if (opponent) {
+    const speed = opponentSpeedSection(pokemon);
+    if (speed) content.append(speed);
+  }
+  return content;
+}
+
+function pokemonAbilitySection(pokemon, opponent) {
+  const speciesAbilities = [...new Set(getSpecies(pokemon)?.abilities || [])];
+  const revealed = opponent ? revealedOpponentAbilities.get(pokemon.slot) : null;
+  const nativeReveal = revealed?.confirmed ? revealed.id : '';
+  const guaranteedAbility = opponent
+    ? nativeReveal || (speciesAbilities.length === 1 ? speciesAbilities[0] : '')
+    : toId(pokemon.ability);
+  const section = hoverSection(opponent
+    ? guaranteedAbility ? 'CONFIRMED ABILITY' : 'POSSIBLE ABILITIES'
+    : 'ABILITY');
+  if (guaranteedAbility) {
+    const ability = state.dex.abilities.find(entry => entry.id === guaranteedAbility);
+    section.append(makeEl('div', 'hc-ability-name', ability?.name || titleCase(guaranteedAbility)));
+    if (ability?.shortDesc || ability?.desc) {
+      section.append(makeEl('div', 'hc-note hc-ability-desc', ability.shortDesc || ability.desc));
+    }
+    return section;
+  }
+
+  const possibleNames = speciesAbilities.map(id => (
+    state.dex.abilities.find(entry => entry.id === id)?.name || titleCase(id)
+  ));
+  section.append(makeEl('div', possibleNames.length ? '' : 'hc-empty',
+    possibleNames.join(' · ') || 'No Generation III abilities available'));
+  if (revealed) {
+    const ability = state.dex.abilities.find(entry => entry.id === revealed.id);
+    section.append(makeEl('div', 'hc-note', `Revealed in battle: ${ability?.name || titleCase(revealed.id)}`));
+  }
+  return section;
+}
+
+// The enemy's Speed is hidden, so show what it could be: from a Speed-lowering nature with no EVs up to a
+// Speed-raising nature with the most EVs. When it has stat stages or is paralyzed, show that effect too.
+function opponentSpeedSection(pokemon) {
+  const baseSpeed = getSpecies(pokemon)?.baseStats?.spe;
+  if (!Number.isFinite(baseSpeed)) return null;
+  const range = speedRange(baseSpeed, pokemon.level);
+  const section = hoverSection('SPEED');
+  const possible = makeEl('div', 'hc-row');
+  possible.append(makeEl('span', '', 'Possible'), makeEl('b', '', `${range.min} – ${range.max}`));
+  section.append(possible, makeEl('div', 'hc-note', '−Speed nature, no EVs  →  +Speed nature, max EVs'));
+  const stage = pokemon.boosts?.spe || 0;
+  const paralyzed = pokemon.status === 'par';
+  if (stage || paralyzed) {
+    const now = makeEl('div', 'hc-row');
+    const reasons = [stage ? `${stage > 0 ? '+' : ''}${stage}` : '', paralyzed ? 'PAR' : ''].filter(Boolean).join(' · ');
+    now.append(
+      makeEl('span', '', `Right now (${reasons})`),
+      makeEl('b', '', `${modifiedSpeed(range.min, { stage, paralyzed })} – ${modifiedSpeed(range.max, { stage, paralyzed })}`),
+    );
+    section.append(now);
+  }
+  return section;
+}
+
+function hoverCardElement() {
+  let card = document.getElementById('hover-card');
+  if (!card) {
+    card = makeEl('div');
+    card.id = 'hover-card';
+    card.setAttribute('role', 'tooltip');
+    card.hidden = true;
+    document.body.append(card);
+  }
+  return card;
+}
+
+const pointInRect = (event, rect) =>
+  event.clientX >= rect.left && event.clientX <= rect.right && event.clientY >= rect.top && event.clientY <= rect.bottom;
+
+// Above the anchor if it fits, otherwise below; always inside the window.
+function placeHoverCard(card, anchorRect) {
+  const margin = 8;
+  card.style.left = '0px';
+  card.style.top = '0px';
+  const size = card.getBoundingClientRect();
+  const above = anchorRect.top - size.height - margin;
+  const top = above >= margin ? above : Math.min(window.innerHeight - size.height - margin, anchorRect.bottom + margin);
+  const centered = anchorRect.left + anchorRect.width / 2 - size.width / 2;
+  card.style.left = `${Math.round(Math.max(margin, Math.min(window.innerWidth - size.width - margin, centered)))}px`;
+  card.style.top = `${Math.round(Math.max(margin, top))}px`;
+}
+
+function showHoverCard(target, zone, targets) {
+  const card = hoverCardElement();
+  card.replaceChildren(target.build());
+  card.hidden = false;
+  Object.assign(hoverCard, { key: target.key, zone, targets });
+  placeHoverCard(card, target.anchor.getBoundingClientRect());
+}
+
+function hideHoverCard() {
+  if (!hoverCard.key) return;
+  hoverCardElement().hidden = true;
+  Object.assign(hoverCard, { key: null, zone: null, targets: null });
+}
+
+// Rebuilds the open card from current data (after the team re-renders or a stat changes mid-hover).
+function refreshHoverCard() {
+  if (!hoverCard.key) return;
+  const target = hoverCard.targets?.().find(candidate => candidate.key === hoverCard.key);
+  if (!target) hideHoverCard();
+  else showHoverCard(target, hoverCard.zone, hoverCard.targets);
+}
+
+const hoverZones = []; // every place that can show a card: { zone, targets }
+
+// Registers a place that shows the card: each target is { element, anchor, key, build }. Keyboard focus is handled
+// here; the pointer is handled once for the whole page (trackHoverPointer).
+function bindHoverZone(zone, targets) {
+  hoverZones.push({ zone, targets });
+  zone.addEventListener('focusin', event => {
+    const target = targets().find(candidate => candidate.element.contains(event.target));
+    if (target) showHoverCard(target, zone, targets);
+  });
+  zone.addEventListener('focusout', () => { if (hoverCard.zone === zone) hideHoverCard(); });
+}
+
+// Finds the target under the pointer by its on-screen rectangle. It does not matter which element receives
+// the event, so an overlay, pointer-events: none or a disabled button cannot stop a card from showing.
+function trackHoverPointer(event) {
+  if (event.pointerType === 'touch') return;
+  if (document.querySelector('dialog[open]')) { // a dialog is covering the battle
+    hideHoverCard();
+    return;
+  }
+  for (const { zone, targets } of hoverZones) {
+    const target = targets().find(candidate => pointInRect(event, candidate.element.getBoundingClientRect()));
+    if (!target) continue;
+    if (hoverCard.zone !== zone || hoverCard.key !== target.key) showHoverCard(target, zone, targets);
+    return;
+  }
+  hideHoverCard();
+}
+
+function bindHoverCards() {
+  for (const [zoneId, side] of [['party-list', 'player'], ['opponent-party-list', 'opponent']]) {
+    const zone = $(`#${zoneId}`);
+    bindHoverZone(zone, () => [...zone.querySelectorAll('.party-dot')]
+      .filter(dot => dot.hoverBuild)
+      .map(dot => ({ element: dot, anchor: dot, key: `${side}:${dot.dataset.slot}`, build: dot.hoverBuild })));
+  }
+  for (const prefix of ['player', 'opponent']) {
+    const sprite = $(`#${prefix}-sprite`);
+    const arenaSide = sprite.closest('.battle-side');
+    bindHoverZone(arenaSide, () => {
+      if (!hoverPokemon[prefix] || sprite.hidden) return [];
+      const build = () => pokemonHoverContent(hoverPokemon[prefix], { opponent: prefix === 'opponent' });
+      return [sprite, arenaSide.querySelector('.battle-mon-info')].filter(Boolean)
+        .map(element => ({ element, anchor: sprite, key: `active:${prefix}`, build }));
+    });
+  }
+  document.addEventListener('pointermove', trackHoverPointer);
+  document.documentElement.addEventListener('pointerleave', hideHoverCard); // the pointer left the page
+  document.addEventListener('keydown', event => { if (event.key === 'Escape') hideHoverCard(); });
+  // Page scroll only: the live feed scrolls by itself as lines arrive and must not close the card.
+  for (const type of ['scroll', 'resize', 'blur']) window.addEventListener(type, hideHoverCard);
 }
 
 function renderParty(team, target, isOpponent = false) {
@@ -1447,15 +1893,15 @@ function renderParty(team, target, isOpponent = false) {
       dot.type = 'button';
       dot.disabled = !canSwitch || state.busy;
       dot.setAttribute('aria-pressed', String(isActive));
+      // A disabled button may not receive pointer events in every browser; let the team row see them instead.
+      dot.style.pointerEvents = dot.disabled ? 'none' : '';
       dot.addEventListener('click', () => submitChoice(`switch ${pokemon.slot + 1}`));
     }
     if (isOpponent) {
-      dot.title = `${pokemon.species} · ${pokemon.fainted ? 'Fainted' : `${pokemon.hp}/${pokemon.maxhp} HP`}${pokemon.status ? ` · ${statusName(pokemon.status)}` : ''}`;
+      dot.setAttribute('aria-label', `${pokemon.species} · ${pokemon.fainted ? 'Fainted' : `${pokemon.hp}/${pokemon.maxhp} HP`}${pokemon.status ? ` · ${statusName(pokemon.status)}` : ''}`);
     } else {
       const stateLabel = pokemon.fainted ? 'Fainted' : pokemon.status ? statusName(pokemon.status) : 'Ready';
-      const actionLabel = canSwitch ? ' · Click to switch' : '';
       dot.setAttribute('aria-label', `${canSwitch ? 'Switch to' : forcedSwitch ? 'Send out' : 'Your'} ${pokemon.species}${pokemon.status || pokemon.fainted ? `, ${stateLabel.toLowerCase()}` : ''}`);
-      dot.title = `${pokemon.species} · ${stateLabel}${actionLabel}`;
     }
     const image = document.createElement('img');
     setPartySprite(image, pokemon);
@@ -1477,24 +1923,7 @@ function renderParty(team, target, isOpponent = false) {
     hpFill.classList.toggle('hp-mid', hpRatio > 0.2 && hpRatio <= 0.5);
     hpTrack.append(hpFill);
     dot.append(hpTrack);
-    const moveTooltip = document.createElement('span');
-    moveTooltip.className = 'party-move-tooltip';
-    const tooltipTitle = document.createElement('b');
-    tooltipTitle.textContent = isOpponent ? `${pokemon.species} · REVEALED MOVES` : `${pokemon.species} · MOVES / PP`;
-    moveTooltip.append(tooltipTitle);
-    const moves = Array.isArray(pokemon.moves) ? pokemon.moves : [];
-    if (moves.length) {
-      for (const move of moves) {
-        const row = document.createElement('span');
-        row.textContent = isOpponent ? move.name : `${move.name}  ${move.pp}/${move.maxpp} PP`;
-        moveTooltip.append(row);
-      }
-    } else {
-      const unknown = document.createElement('span');
-      unknown.textContent = isOpponent ? 'No moves revealed yet' : 'Move details unavailable';
-      moveTooltip.append(unknown);
-    }
-    dot.append(moveTooltip);
+    dot.hoverBuild = () => pokemonHoverContent(pokemon, { opponent: isOpponent });
     target.append(dot);
   });
   if (!isOpponent) {
@@ -1504,6 +1933,7 @@ function renderParty(team, target, isOpponent = false) {
     const alive = team.filter(pokemon => !pokemon.fainted).length;
     $('#opponent-party-alive').textContent = `${alive} / 6`;
   }
+  refreshHoverCard();
 }
 
 function getBattleLine(raw, hpChangePercent = null) {
@@ -1515,9 +1945,6 @@ function getBattleLine(raw, hpChangePercent = null) {
     const name = actor(value);
     return side === '1' ? `Your ${name}` : side === '2' ? `The opposing ${name}` : name;
   };
-  const effectName = value => String(value || '')
-    .replace(/^\[from\]\s*/, '')
-    .replace(/^(move|ability|item):\s*/i, '');
   const source = parts.find(part => part.startsWith('[from]'));
   const sourceName = source ? effectName(source) : '';
   const visibleSourceName = ({
@@ -1564,10 +1991,16 @@ function getBattleLine(raw, hpChangePercent = null) {
       return event(`${actor(parts[2])} was cured of ${statusName(parts[3]).toLowerCase()}!`, 'log-heal');
     case '-cureteam':
       return event(`${actor(parts[2])}'s team was cured of its status conditions!`, 'log-heal');
-    case '-boost':
-      return event(`${actor(parts[2])}'s ${statName(parts[3])} rose!`, 'log-boost-up');
-    case '-unboost':
-      return event(`${actor(parts[2])}'s ${statName(parts[3])} fell!`, 'log-boost-down');
+    case '-boost': {
+      const amount = Number(parts[4]);
+      const how = !Number.isFinite(amount) || amount === 1 ? 'rose' : amount <= 0 ? "won't go any higher" : amount === 2 ? 'rose sharply' : 'rose drastically';
+      return event(`${actor(parts[2])}'s ${statName(parts[3])} ${how}!`, 'log-boost-up');
+    }
+    case '-unboost': {
+      const amount = Number(parts[4]);
+      const how = !Number.isFinite(amount) || amount === 1 ? 'fell' : amount <= 0 ? "won't go any lower" : amount === 2 ? 'harshly fell' : 'severely fell';
+      return event(`${actor(parts[2])}'s ${statName(parts[3])} ${how}!`, 'log-boost-down');
+    }
     case '-setboost':
       return event(`${actor(parts[2])}'s ${statName(parts[3])} changed!`);
     case '-clearboost':
@@ -1600,20 +2033,18 @@ function getBattleLine(raw, hpChangePercent = null) {
     case '-activate': {
       const effect = effectName(parts[3]);
       const from = actor(parts.find(part => part.startsWith('[of]'))?.slice(5));
+      const known = VOLATILE_EFFECTS[effectId(parts[3])]?.activate?.(actor(parts[2]), parts);
+      if (known) return event(known);
       return event(`${from || actor(parts[2])}${from ? "'s" : ''} ${effect} activated!`);
     }
-    case '-start':
-      if (toId(effectName(parts[3])) === 'confusion') return event(`${actor(parts[2])} became confused!`);
-      if (toId(effectName(parts[3])) === 'leechseed') return event(`${actor(parts[2])} was seeded!`);
-      if (toId(effectName(parts[3])) === 'attract') return event(`${actor(parts[2])} fell in love!`);
-      if (toId(effectName(parts[3])) === 'substitute') return event(`${actor(parts[2])} put in a substitute!`);
-      return event(`${actor(parts[2])}: ${effectName(parts[3])} started!`);
-    case '-end':
-      if (toId(effectName(parts[3])) === 'confusion') return event(`${actor(parts[2])} snapped out of confusion!`);
-      if (toId(effectName(parts[3])) === 'leechseed') return event(`${actor(parts[2])} was freed from Leech Seed!`);
-      if (toId(effectName(parts[3])) === 'attract') return event(`${actor(parts[2])} got over its infatuation!`);
-      if (toId(effectName(parts[3])) === 'substitute') return event(`${actor(parts[2])}'s substitute faded!`);
-      return event(`${actor(parts[2])}: ${effectName(parts[3])} ended!`);
+    case '-start': {
+      const start = VOLATILE_EFFECTS[effectId(parts[3])]?.start;
+      return event(start ? start(actor(parts[2])) : `${actor(parts[2])}: ${effectName(parts[3])} started!`);
+    }
+    case '-end': {
+      const end = VOLATILE_EFFECTS[effectId(parts[3])]?.end;
+      return event(end ? end(actor(parts[2])) : `${actor(parts[2])}: ${effectName(parts[3])} ended!`);
+    }
     case '-sidestart':
     case '-fieldstart':
       return event(`${effectName(parts[3] || parts[2] || 'An effect')} took effect!`);
@@ -1648,6 +2079,8 @@ function getBattleLine(raw, hpChangePercent = null) {
       if (reason === 'par') return event(`${target} is paralyzed! It can't move!`);
       if (reason === 'flinch') return event(`${target} flinched!`);
       if (reason === 'confusion') return event(`${target} is confused!`);
+      const volatileCant = VOLATILE_EFFECTS[effectId(reason)]?.cant;
+      if (volatileCant) return event(volatileCant(target, parts[4]));
       return event(`${target} can't move!`);
     }
     case '-crit':
@@ -1724,8 +2157,9 @@ function wait(milliseconds) {
 function updateHudStatus(prefix, pokemon, status) {
   if (pokemon) pokemon.status = status || '';
   const statusElement = $(`#${prefix}-status`);
-  statusElement.textContent = status ? statusName(status) : '—';
+  statusElement.textContent = status ? battleStatusCode(status) : '—';
   statusElement.className = `battle-status${status ? ` status-${status}` : ''}`;
+  statusElement.title = status ? statusName(status) : '';
   const slot = pokemon?.slot;
   if (slot === undefined) return;
   const partyId = prefix === 'player' ? 'party-list' : 'opponent-party-list';
@@ -1747,7 +2181,227 @@ function updateHudVolatile(prefix, pokemon, volatile, active) {
   pokemon.volatiles ||= {};
   pokemon.volatiles[volatile] = active;
   renderBattleEffects(pokemon, $(`#${prefix}-effects`));
-  if (volatile === 'leechseed') renderBattleVolatileVisuals(pokemon, prefix);
+  if (VOLATILE_EFFECTS[volatile]?.visual) renderBattleVolatileVisuals(pokemon, prefix, { animate: true });
+}
+
+// ---- Visual battle state ------------------------------------------------------------
+// The server returns a whole turn's log at once, but it must be SHOWN one event at a time, the
+// way Showdown does. These helpers keep an event-by-event copy of the visible Pokémon and field
+// (stat stages, status, switch-in state, weather, hazards, screens) so each effect appears at the
+// moment the log says it happens. The server's end-of-turn snapshot is only drawn after the log
+// has finished playing, and it is always the final authority.
+// How long the log waits after a move line: at least this long, or the move's own animation plus a beat.
+const MOVE_MIN_WAIT_MS = 720;
+const MOVE_ANIMATION_PADDING_MS = 120;
+const MOVE_ANIMATION_MAX_WAIT_MS = 3500;
+const STAGE_COMMANDS = new Set([
+  '-boost', '-unboost', '-setboost', '-clearboost', '-clearpositiveboost', '-clearnegativeboost',
+  '-clearallboost', '-invertboost', '-swapboost', '-copyboost',
+]);
+
+function emptyBattleField() {
+  return {
+    weather: '', weatherTurns: null, trickRoom: false, trickRoomTurns: null,
+    hazards: { player: [], opponent: [] }, screens: { player: [], opponent: [] },
+  };
+}
+
+// An independent copy that playback can change without touching the server snapshot.
+function visualCopy(pokemon) {
+  if (!pokemon) return null;
+  return { ...pokemon, boosts: { ...(pokemon.boosts || {}) }, volatiles: { ...(pokemon.volatiles || {}) } };
+}
+
+// 'p1a: Foo' / 'p2: Trainer' -> 'player' | 'opponent'
+function sideOfIdent(ident) {
+  const side = String(ident || '').match(/^p([12])/i)?.[1];
+  return side === '1' ? 'player' : side === '2' ? 'opponent' : null;
+}
+
+function clampStage(value) {
+  return Math.max(-6, Math.min(6, value));
+}
+
+function stageFloatLabel(stat, delta) {
+  const arrows = (delta > 0 ? '\u25B2' : '\u25BC').repeat(Math.min(3, Math.abs(delta)));
+  return `${statFloatLabel(stat)} ${arrows}`;
+}
+
+// Applies one stat-stage log line to the visible Pokémon.
+// Returns which sides changed and which floating labels to show.
+function applyStageLine(command, parts, visibleActive) {
+  const result = { touched: new Set(), floats: [] };
+  const pokemonOf = ident => {
+    const side = sideOfIdent(ident);
+    return side ? { side, pokemon: visibleActive.get(side) } : { side: null, pokemon: null };
+  };
+  const statsOf = value => {
+    const listed = value ? String(value).split(',').map(toId).filter(stat => STAGE_STATS.includes(stat)) : [];
+    return listed.length ? listed : STAGE_STATS;
+  };
+  const tidy = pokemon => {
+    for (const stat of Object.keys(pokemon.boosts)) if (!pokemon.boosts[stat]) delete pokemon.boosts[stat];
+  };
+  switch (command) {
+    case '-boost':
+    case '-unboost':
+    case '-setboost': {
+      const { side, pokemon } = pokemonOf(parts[2]);
+      const stat = toId(parts[3]);
+      const amount = Number(parts[4]);
+      if (!pokemon || !STAGE_STATS.includes(stat) || !Number.isFinite(amount)) break;
+      const before = pokemon.boosts[stat] || 0;
+      const requested = command === '-setboost' ? amount - before : (command === '-boost' ? amount : -amount);
+      pokemon.boosts[stat] = clampStage(command === '-setboost' ? amount : before + requested);
+      tidy(pokemon);
+      result.touched.add(side);
+      if (requested) result.floats.push({ side, stat, delta: requested });
+      break;
+    }
+    case '-clearboost':
+    case '-clearpositiveboost':
+    case '-clearnegativeboost': {
+      const { side, pokemon } = pokemonOf(parts[2]);
+      if (!pokemon) break;
+      for (const stat of Object.keys(pokemon.boosts)) {
+        const value = pokemon.boosts[stat];
+        if (command === '-clearboost' || (command === '-clearpositiveboost' ? value > 0 : value < 0)) delete pokemon.boosts[stat];
+      }
+      result.touched.add(side);
+      break;
+    }
+    case '-clearallboost':
+      for (const [side, pokemon] of visibleActive) {
+        if (!pokemon) continue;
+        pokemon.boosts = {};
+        result.touched.add(side);
+      }
+      break;
+    case '-invertboost': {
+      const { side, pokemon } = pokemonOf(parts[2]);
+      if (!pokemon) break;
+      for (const stat of Object.keys(pokemon.boosts)) pokemon.boosts[stat] = -pokemon.boosts[stat];
+      result.touched.add(side);
+      break;
+    }
+    case '-swapboost': {
+      const first = pokemonOf(parts[2]);
+      const second = pokemonOf(parts[3]);
+      if (!first.pokemon || !second.pokemon) break;
+      for (const stat of statsOf(parts[4])) {
+        const a = first.pokemon.boosts[stat] || 0;
+        first.pokemon.boosts[stat] = second.pokemon.boosts[stat] || 0;
+        second.pokemon.boosts[stat] = a;
+      }
+      tidy(first.pokemon); tidy(second.pokemon);
+      result.touched.add(first.side); result.touched.add(second.side);
+      break;
+    }
+    case '-copyboost': { // parts[2] copies parts[3]'s stat changes
+      const receiver = pokemonOf(parts[2]);
+      const source = pokemonOf(parts[3]);
+      if (!receiver.pokemon || !source.pokemon) break;
+      for (const stat of statsOf(parts[4])) receiver.pokemon.boosts[stat] = source.pokemon.boosts[stat] || 0;
+      tidy(receiver.pokemon);
+      result.touched.add(receiver.side);
+      break;
+    }
+    default:
+      break;
+  }
+  return result;
+}
+
+// Applies one weather / hazard / screen log line to the visible field. Returns true if it changed.
+function applyFieldLine(command, parts, field) {
+  const effect = effectId(parts[3] || parts[2]);
+  field.hazards ||= { player: [], opponent: [] };
+  field.screens ||= { player: [], opponent: [] };
+  if (command === '-weather') {
+    if (parts.includes('[upkeep]')) return false;
+    field.weather = parts[2] === 'none' ? '' : toId(parts[2]);
+    field.weatherTurns = null;
+    return true;
+  }
+  if (command === '-fieldstart' || command === '-fieldend') {
+    if (effect !== 'trickroom') return false;
+    field.trickRoom = command === '-fieldstart';
+    field.trickRoomTurns = null;
+    return true;
+  }
+  if (command !== '-sidestart' && command !== '-sideend') return false;
+  const side = sideOfIdent(parts[2]);
+  if (!side) return false;
+  const starting = command === '-sidestart';
+  const info = FIELD_EFFECTS[effect];
+  if (info?.kind === 'hazard') {
+    const list = field.hazards[side] || [];
+    const existing = list.find(hazard => hazard.id === effect);
+    if (starting) {
+      if (existing) existing.layers = Math.min(info.maxLayers, existing.layers + 1);
+      else list.push({ id: effect, name: info.name, layers: 1 });
+      field.hazards[side] = list;
+    } else {
+      field.hazards[side] = list.filter(hazard => hazard.id !== effect);
+    }
+    return true;
+  }
+  if (info?.kind === 'screen') {
+    const list = field.screens[side] || [];
+    if (starting) {
+      if (!list.some(screen => screen.id === effect)) list.push({ id: effect, name: info.name, turns: null });
+      field.screens[side] = list;
+    } else {
+      field.screens[side] = list.filter(screen => screen.id !== effect);
+    }
+    return true;
+  }
+  return false;
+}
+
+// Castform changing forme, Ditto transforming...: swap the sprite when the log says so.
+function applyFormeVisual(command, parts, prefix, visibleActive) {
+  const visual = visibleActive.get(prefix);
+  if (!visual) return;
+  if (command === '-transform') {
+    const source = visibleActive.get(sideOfIdent(parts[3]));
+    if (!source) return;
+    visual.species = source.species;
+    visual.num = source.num;
+  } else {
+    const species = String(parts[3] || '').split(',')[0].trim();
+    if (!species) return;
+    visual.species = species;
+  }
+  setPokemonSprite($(`#${prefix}-sprite`), visual, prefix === 'player');
+  setHoverPokemon(visual, prefix);
+}
+
+function abilityFromProtocol(command, parts) {
+  if (parts.includes('[silent]')) return null;
+  if (command === '-ability') {
+    const name = String(parts[3] || '').replace(/^ability:\s*/i, '').trim();
+    if (!name) return null;
+    const externallyChanged = parts.slice(4).some(part => /^\[from\]\s*(?:move|ability):/i.test(part));
+    return { name, nativeReveal: !externallyChanged };
+  }
+  if (command === '-activate') {
+    const source = parts.find(part => /^\[from\]\s*ability:/i.test(part));
+    const name = source?.replace(/^\[from\]\s*ability:\s*/i, '').trim();
+    return name ? { name, nativeReveal: false } : null;
+  }
+  return null;
+}
+
+function rememberOpponentAbility(pokemon, name, nativeReveal) {
+  if (!Number.isInteger(pokemon?.slot)) return;
+  const id = toId(name);
+  const possible = getSpecies(pokemon)?.abilities || [];
+  revealedOpponentAbilities.set(pokemon.slot, {
+    id,
+    confirmed: nativeReveal && possible.includes(id),
+  });
+  refreshHoverCard();
 }
 
 async function appendBattleLog(lines, battle, transitions, previousBattle, initial = false) {
@@ -1759,10 +2413,13 @@ async function appendBattleLog(lines, battle, transitions, previousBattle, initi
   const stackBySide = new Map();
   const transitionBySide = new Map(transitions);
   let actionSeenThisBatch = false;
+  // What is on screen right now, advanced one log line at a time (copies, never the server snapshot).
   const visibleActive = new Map([
-    ['player', activePokemon(previousBattle?.player || battle.player)],
-    ['opponent', activePokemon(previousBattle?.opponent || battle.opponent)],
+    ['player', visualCopy(activePokemon(previousBattle?.player || battle.player))],
+    ['opponent', visualCopy(activePokemon(previousBattle?.opponent || battle.opponent))],
   ]);
+  const visualField = previousBattle?.field ? clone(previousBattle.field) : emptyBattleField();
+  const lastMoveBySide = new Map();
   const appendEvent = event => {
     if (!event) return;
     if (!/^Turn \d+$/.test(event.text)) {
@@ -1789,19 +2446,38 @@ async function appendBattleLog(lines, battle, transitions, previousBattle, initi
       index += 2;
     }
     if (!line || line === '|') continue;
+    let moveAnimationMs = 0;
+    let asideSide = null; // side whose Substitute doll stands aside while that Pokémon moves
     if (line.startsWith('|move|')) {
-      if (!line.split('|').includes('[still]')) triggerMoveVisual(line, transitionBySide.size > 0);
+      if (!line.split('|').includes('[still]')) {
+        const moveUserSide = line.split('|')[2]?.startsWith('p1') ? 'player' : 'opponent';
+        moveAnimationMs = triggerMoveVisual(line, transitionBySide.size > 0, [
+          visibleActive.get(moveUserSide),
+          activePokemon(moveUserSide === 'player' ? battle.player : battle.opponent),
+        ]) || 0;
+      }
     }
     const parts = line.split('|');
     const command = parts[1];
     const ident = parts[2] || '';
     const activeSlot = ident.match(/^(p[12]a):/i)?.[1]?.toLowerCase();
     const sidePrefix = activeSlot === 'p1a' ? 'player' : activeSlot === 'p2a' ? 'opponent' : null;
+    if (sidePrefix === 'opponent') {
+      const abilityReveal = abilityFromProtocol(command, parts);
+      if (abilityReveal) {
+        rememberOpponentAbility(
+          visibleActive.get('opponent'),
+          abilityReveal.name,
+          abilityReveal.nativeReveal,
+        );
+      }
+    }
     if (command === 'turn') {
       state.currentLogSide = null;
       for (const prefix of ['player', 'opponent']) {
-        const active = visibleActive.get(prefix);
-        updateHudVolatile(prefix, active, 'endure', false);
+        for (const id of VOLATILE_IDS) {
+          if (VOLATILE_EFFECTS[id].singleTurn) updateHudVolatile(prefix, visibleActive.get(prefix), id, false);
+        }
       }
     }
     if (command === 'move' && sidePrefix) {
@@ -1825,15 +2501,57 @@ async function appendBattleLog(lines, battle, transitions, previousBattle, initi
     } else if (sidePrefix && command === '-curestatus') {
       updateHudStatus(sidePrefix, visibleActive.get(sidePrefix), '');
     }
-    const volatileId = toId(String(parts[3] || '').replace(/^(move|ability|item):\s*/i, ''));
-    if (sidePrefix && command === '-start' && volatileId === 'leechseed') {
-      updateHudVolatile(sidePrefix, visibleActive.get(sidePrefix), 'leechseed', true);
-    } else if (sidePrefix && command === '-end' && volatileId === 'leechseed') {
-      updateHudVolatile(sidePrefix, visibleActive.get(sidePrefix), 'leechseed', false);
-    } else if (sidePrefix && command === '-singleturn' && volatileId === 'endure') {
-      updateHudVolatile(sidePrefix, visibleActive.get(sidePrefix), 'endure', true);
-    } else if (sidePrefix && command === '-end' && volatileId === 'endure') {
-      updateHudVolatile(sidePrefix, visibleActive.get(sidePrefix), 'endure', false);
+    // Volatile effects (Leech Seed, confusion, Taunt, Substitute, Endure...): VOLATILE_EFFECTS decides what each
+    // one shows; the log only says when it starts and ends.
+    const volatileId = effectId(parts[3]);
+    const volatile = VOLATILE_EFFECTS[volatileId];
+    if (sidePrefix && volatile) {
+      const starting = command === '-start' || (command === '-singleturn' && volatile.singleTurn);
+      if (starting || command === '-end') {
+        updateHudVolatile(sidePrefix, visibleActive.get(sidePrefix), volatileId, starting);
+        if (starting && volatile.chip && volatile.float && !parts.includes('[silent]')) {
+          const stack = stackBySide.get(sidePrefix) || 0;
+          showFloatingBattleText(sidePrefix, volatile.float, volatile.chip.tone === 'positive' ? 'float-healing' : 'float-fail', stack);
+          stackBySide.set(sidePrefix, stack + 1);
+        }
+      } else if (command === '-activate' && volatileId === 'substitute' && parts.includes('[damage]')) {
+        pulseSubstitute(sidePrefix);
+      }
+    }
+
+    if (command === 'move' && sidePrefix) {
+      lastMoveBySide.set(sidePrefix, toId(parts[3]));
+      if (visibleActive.get(sidePrefix)?.volatiles?.substitute) {
+        asideSide = sidePrefix;
+        setSubstituteAside(sidePrefix, true);
+      }
+    }
+
+    // Stat stages: update the stage chips and show a floating label right when the log says so.
+    let visualBeat = 0;
+    if (STAGE_COMMANDS.has(command)) {
+      const changes = applyStageLine(command, parts, visibleActive);
+      for (const touchedSide of changes.touched) {
+        renderBattleEffects(visibleActive.get(touchedSide), $(`#${touchedSide}-effects`));
+        setHoverPokemon(visibleActive.get(touchedSide), touchedSide);
+      }
+      if (!parts.includes('[silent]')) {
+        for (const { side, stat, delta } of changes.floats) {
+          const stack = stackBySide.get(side) || 0;
+          showFloatingBattleText(side, stageFloatLabel(stat, delta), delta > 0 ? 'float-healing' : 'float-damage', stack);
+          stackBySide.set(side, stack + 1);
+        }
+      }
+      if (changes.touched.size) visualBeat = 420;
+    }
+    // Weather, hazards and screens appear (and disappear) at their own point in the log.
+    if (applyFieldLine(command, parts, visualField)) {
+      renderFieldState(visualField);
+      positionBattleFieldVisualsAll();
+      visualBeat = Math.max(visualBeat, 420);
+    }
+    if (sidePrefix && ['-formechange', 'detailschange', '-transform'].includes(command)) {
+      try { applyFormeVisual(command, parts, sidePrefix, visibleActive); } catch { /* the final snapshot fixes the sprite */ }
     }
 
     let hpChangePercent = null;
@@ -1875,7 +2593,7 @@ async function appendBattleLog(lines, battle, transitions, previousBattle, initi
           par: 'PARALYZED!',
           confusion: 'CONFUSED!',
           recharge: 'RECHARGING!',
-        })[parts[3]] || "CAN'T MOVE!",
+        })[parts[3]] || VOLATILE_EFFECTS[effectId(parts[3])]?.float || "CAN'T MOVE!",
       };
       const className = command === 'miss' || command === '-miss' ? 'float-miss' : command === 'cant' ? 'float-cant' : 'float-fail';
       showFloatingBattleText(sidePrefix, labels[command], className, stack);
@@ -1916,14 +2634,31 @@ async function appendBattleLog(lines, battle, transitions, previousBattle, initi
       const switchIdent = toId(ident.replace(/^p[12][a-z]?:\s*/i, ''));
       const entrant = side.team.find(mon => toId(mon.name) === switchIdent) ||
         side.team.find(mon => toId(mon.species) === switchSpecies) || activePokemon(side);
+      let visual = null;
       if (entrant) {
-        renderSide(side, entrant, sidePrefix);
-        visibleActive.set(sidePrefix, entrant);
+        if (sidePrefix === 'opponent' && !revealedOpponentAbilities.get(entrant.slot)?.confirmed) {
+          revealedOpponentAbilities.delete(entrant.slot);
+        }
+        // Draw the Pokémon as it is when it enters, not as it ends the turn: stat stages reset on a
+        // switch (Baton Pass keeps them), and HP/status come from the switch line itself.
+        const outgoing = visibleActive.get(sidePrefix);
+        const batonPassed = lastMoveBySide.get(sidePrefix) === 'batonpass' || /baton ?pass/i.test(line);
+        lastMoveBySide.delete(sidePrefix);
+        visual = visualCopy(entrant);
+        visual.boosts = batonPassed ? { ...(outgoing?.boosts || {}) } : {};
+        visual.volatiles = batonPassed ? { ...(outgoing?.volatiles || {}) } : {};
         const currentHp = parseHpCondition(parts[4]);
         if (currentHp) {
-          const maxhp = currentHp.maxhp || entrant.maxhp;
-          hpByActive.set(activeSlot, { hp: currentHp.hp, maxhp });
-          updateActiveHp(sidePrefix, currentHp.hp, maxhp);
+          visual.hp = currentHp.hp;
+          visual.maxhp = currentHp.maxhp || visual.maxhp;
+          const statusToken = String(parts[4]).trim().split(/\s+/)[1] || '';
+          visual.status = statusToken === 'fnt' ? '' : statusToken;
+        }
+        renderSide(side, visual, sidePrefix);
+        visibleActive.set(sidePrefix, visual);
+        if (currentHp) {
+          hpByActive.set(activeSlot, { hp: currentHp.hp, maxhp: visual.maxhp });
+          updateActiveHp(sidePrefix, currentHp.hp, visual.maxhp);
         }
       }
       appendEvent(event);
@@ -1938,8 +2673,12 @@ async function appendBattleLog(lines, battle, transitions, previousBattle, initi
     }
 
     appendEvent(event);
-    if (command === 'move') await wait(720);
+    if (command === 'move') {
+      await wait(Math.max(MOVE_MIN_WAIT_MS, Math.min(MOVE_ANIMATION_MAX_WAIT_MS, moveAnimationMs + MOVE_ANIMATION_PADDING_MS)));
+      if (asideSide) setSubstituteAside(asideSide, false);
+    }
     else if (command === '-damage' || command === '-heal') await wait(480);
+    else if (visualBeat) await wait(visualBeat);
     else if (event && state.currentLogSide && !/^Turn \d+$/.test(event.text)) await wait(180);
   }
   for (const [key, value] of activeHpSnapshot(battle)) hpByActive.set(key, value);
@@ -1962,8 +2701,15 @@ function renderActions(battle) {
   if (actions.kind === 'move') {
     actions.moves.forEach((move, index) => {
       const baseData = state.movesById.get(move.id);
-      const data = baseData && move.type
-        ? { ...baseData, type: move.type, category: move.category || baseData.category, power: move.power ?? baseData.power }
+      const displayName = moveDisplayName({ id: move.id, name: move.name, type: move.type });
+      const data = baseData
+        ? {
+          ...baseData,
+          name: displayName,
+          ...(move.type ? { type: move.type } : {}),
+          ...(move.category ? { category: move.category } : {}),
+          ...(move.power !== undefined ? { power: move.power } : {}),
+        }
         : baseData;
       const button = document.createElement('button');
       button.type = 'button';
@@ -1973,7 +2719,7 @@ function renderActions(battle) {
       copy.className = 'action-copy';
       const name = document.createElement('span');
       name.className = 'action-name';
-      name.textContent = move.name;
+      name.textContent = displayName;
       const detail = document.createElement('span');
       detail.className = 'action-description';
       detail.textContent = `${move.pp ?? data?.pp ?? '—'} PP`;
@@ -1987,7 +2733,7 @@ function renderActions(battle) {
       button.append(type);
       if (data) button.append(createMoveTooltip(data, state.battle?.opponent.team.find(pokemon => pokemon.active)));
       button.classList.add('move-action');
-      button.setAttribute('aria-label', `${move.name}; ${describeMove(data, state.battle?.opponent.team.find(pokemon => pokemon.active))}`);
+      button.setAttribute('aria-label', `${displayName}; ${describeMove(data, state.battle?.opponent.team.find(pokemon => pokemon.active))}`);
       button.addEventListener('click', () => submitChoice(`move ${index + 1}`));
       container.append(button);
     });
@@ -2098,6 +2844,7 @@ function playBattleExit(prefix, fainted) {
   const shadow = $(`#${prefix}-shadow`);
   resetBattleSpriteMotion(sprite);
   clearBattleMoveEffects();
+  clearBattleVolatileVisuals(prefix);
   sprite.classList.remove('pokemon-entering');
   sprite.classList.add(fainted ? 'fainting' : 'recalling');
   if (fainted) shadow.classList.add('fainting-shadow');
@@ -2140,16 +2887,20 @@ async function renderBattle(battle, initial = false) {
     ['opponent', activeTransition(previous?.opponent, battle.opponent)],
   ].filter(([, transition]) => transition);
   if (initial) {
+    revealedOpponentAbilities.clear();
     document.body.classList.add('battle-view-active');
     state.hpByActive = new Map();
     state.battle = battle;
-    renderFieldState(battle.field);
+    renderFieldState(emptyBattleField()); // weather/hazards from the opening log appear when it plays
     $('#opponent-name').textContent = battle.opponent.name.toUpperCase();
     $('#turn-number').textContent = String(Math.max(1, battle.turn)).padStart(2, '0');
     renderSide(battle.player, activePokemon(battle.player), 'player');
     renderSide(battle.opponent, activePokemon(battle.opponent), 'opponent');
     $('#player-sprite').hidden = true;
     $('#opponent-sprite').hidden = true;
+    clearBattleVolatileVisuals('player'); // the opening log brings them back in order
+    clearBattleVolatileVisuals('opponent');
+    resetBattleWindow();
     renderParty(battle.player.team, $('#party-list'));
     renderParty(battle.opponent.team, $('#opponent-party-list'), true);
     $('#battle-screen').hidden = false;
@@ -2194,7 +2945,7 @@ function renderHistory() {
     const party = document.createElement('div'); party.className = 'history-team';
     for (const mon of run.team) {
       const item = document.createElement('div'); item.className = 'history-pokemon';
-      const img = document.createElement('img'); img.src = `/sprites/gen5/gen5ani/${toId(mon.species)}.gif`; img.alt = '';
+      const img = document.createElement('img'); img.src = spriteSources(mon.species)[0]; img.alt = '';
       const details = document.createElement('div');
       const name = document.createElement('b'); name.textContent = mon.species;
       const heldItem = document.createElement('span'); heldItem.textContent = mon.item || 'No item';
@@ -2205,29 +2956,29 @@ function renderHistory() {
   }
 }
 
+// Every text that depends on the facility (button, dex label, level rules), in one place.
+function applyFacilityLabels(facility) {
+  const info = FACILITY_INFO[facilityOrDefault(facility)];
+  $('#dex-label').textContent = info.dexLabel;
+  $('#start-battle .button-label').textContent = info.startLabel;
+  for (const selector of ['#rule-level', '#team-rule-level', '#log-level']) $(selector).textContent = `LEVEL ${info.level}`;
+}
+
 async function changeFacility(facility) {
   const previousFacility = state.facility;
   if (facility !== previousFacility) {
-    if (state.team.length) state.save.team = state.team;
-    commitSave(); // finish writing the old facility's slot
     state.save = loadSave(facility); // each facility has its own floor, team and history
-    announceAbandonedBattle(resolveAbandonedBattle(state.save), facility);
   }
   state.facility = facility;
   try { localStorage.setItem('tower-facility', facility); } catch { }
   $('#floor-number').textContent = String(currentFloor()).padStart(2, '0');
-  $('#dex-label').textContent = facility === 'little-cup' ? 'LITTLE CUP' : facility === 'randoms' ? 'RANDOMS' : 'DEX';
-  $('#start-battle .button-label').textContent = facility === 'little-cup' ? 'ENTER LITTLE CUP' : facility === 'randoms' ? 'ENTER RANDOMS TOWER' : 'ENTER THE TOWER';
+  applyFacilityLabels(facility);
   document.querySelector('.builder-grid').hidden = facility === 'randoms';
   $('#random-facility-note').hidden = facility !== 'randoms';
   $('.page-heading').hidden = facility === 'randoms';
   $('.mechanics-note').hidden = facility === 'randoms';
   $('#team-tab').textContent = facility === 'randoms' ? 'RANDOM BATTLE' : 'TEAM BUILDER';
   $('#team-tab').hidden = facility === 'randoms';
-  const levelLabel = facility === 'little-cup' ? 'LEVEL 5' : 'LEVEL 50';
-  $('#rule-level').textContent = levelLabel;
-  $('#team-rule-level').textContent = levelLabel;
-  $('#log-level').textContent = levelLabel;
   document.querySelectorAll('[data-facility]').forEach(button => {
     button.classList.toggle('selected', button.dataset.facility === facility);
     button.setAttribute('aria-pressed', String(button.dataset.facility === facility));
@@ -2240,16 +2991,18 @@ async function changeFacility(facility) {
     } else {
       const eligible = state.dex.species.filter(species => species.tier === 'LC').slice(0, 6);
       state.team = await Promise.all(eligible.map(async species => {
-        const learnset = await loadLearnset(species, 5);
+        const learnset = await loadLearnset(species, levelFor('little-cup'));
         return {
-          species: species.name, name: '', item: '', ability: species.abilities[0], level: 5, nature: 'Serious', evs: {},
-          ivs: { hp: 31, atk: 31, def: 31, spa: 31, spd: 31, spe: 31 }, moves: learnset.slice(0, 4).map(move => move.name)
+          species: species.name, name: '', item: '', ability: species.abilities[0], level: levelFor('little-cup'), nature: 'Serious', evs: {},
+          ivs: perfectIvs(), moves: learnset.slice(0, 4).map(move => move.name)
         };
       }));
       state.team.forEach(syncHiddenPowerIvs);
     }
   } else if (facility === 'randoms') {
-    state.team = [];
+    state.team = state.save.runActive && Array.isArray(state.save.team)
+      ? ensureTeamDefaults(state.save.team)
+      : [];
   } else {
     let savedTower = null;
     savedTower = state.save.team;
@@ -2260,20 +3013,26 @@ async function changeFacility(facility) {
     try { localStorage.setItem('tower-facility', facility); } catch { }
     renderRoster();
   } else {
-    persistTeam(); renderRoster(); await renderEditor(); renderSpeciesOptions();
+    renderRoster(); await renderEditor(); renderSpeciesOptions();
   }
 }
 
 function finishBattle(battle) {
   stopBattleMusic();
-  const didWin = battle.winner === battle.player.name;
-  const fought = recordBattleResult(didWin); // auto-save at the end of the battle
+  const result = recordBattleResult(battle.winner, battle.player.name);
+  const fought = result?.fought ?? state.battleFloor ?? currentFloor();
   $('#floor-number').textContent = String(fought).padStart(2, '0');
   $('#battle-result').hidden = false;
-  $('#result-title').textContent = didWin ? 'Floor cleared!' : 'Run ended.';
-  $('#result-title').style.color = didWin ? 'var(--acid)' : 'var(--coral)';
-  $('#result-subtitle').textContent = didWin ? `Floor ${fought} cleared.` : `Run ended on floor ${fought}. Your next run restarts at Floor 1.`;
-  $('#next-battle .button-label').textContent = didWin ? 'NEXT FLOOR' : 'RESTART FROM FLOOR 1';
+  $('#result-title').textContent = result
+    ? (result.didWin ? 'Floor cleared!' : 'Run ended.')
+    : 'Battle drawn.';
+  $('#result-title').style.color = result?.didWin ? 'var(--acid)' : 'var(--coral)';
+  $('#result-subtitle').textContent = result
+    ? (result.didWin ? `Floor ${fought} cleared.` : `Run ended on floor ${fought}. Your next run restarts at Floor 1.`)
+    : 'No winner was decided. Your saved run is unchanged.';
+  $('#next-battle .button-label').textContent = result?.didWin
+    ? 'NEXT FLOOR'
+    : (result ? 'RESTART FROM FLOOR 1' : 'RETRY FLOOR');
   $('#action-heading').hidden = true;
   $('#action-buttons').replaceChildren();
 }
@@ -2297,22 +3056,21 @@ async function startBattle() {
 
     const battle = await api('/api/battles', {
       method: 'POST',
-      body: JSON.stringify({ team: state.team, facility: state.facility }),
+      body: JSON.stringify({
+        team: state.facility === 'randoms' && !state.save.runActive ? [] : state.team,
+        facility: state.facility,
+      }),
     });
     if (state.facility === 'randoms') {
       state.team = battle.player.team.map(mon => ({
-        species: mon.species, name: '', level: 50, item: mon.item,
+        species: mon.species, name: '', level: levelFor('randoms'), item: mon.item,
         ability: mon.ability, nature: mon.nature, moves: (mon.moves || []).map(move => move.name), evs: mon.evs || {},
-        ivs: mon.ivs || { hp: 31, atk: 31, def: 31, spa: 31, spd: 31, spe: 31 }, shiny: mon.shiny
+        ivs: mon.ivs || perfectIvs(), shiny: mon.shiny, happiness: 255
       }));
       state.team.forEach(syncHiddenPowerIvs);
       renderRoster();
     }
-    // Auto-save at the start of the battle: this team, this floor, battle in progress.
     state.battleFloor = currentFloor();
-    state.save.team = state.team;
-    state.save.battleInProgress = true;
-    commitSave();
     setBattleLoading(false);
     $('#battle-log').replaceChildren();
     state.currentLogSide = null;
@@ -2328,7 +3086,7 @@ async function startBattle() {
     setBattleLoading(false);
     state.busy = false;
     button.disabled = false;
-    button.querySelector('.button-label').textContent = state.facility === 'little-cup' ? 'ENTER LITTLE CUP' : state.facility === 'randoms' ? 'ENTER RANDOMS TOWER' : 'ENTER THE TOWER';
+    button.querySelector('.button-label').textContent = FACILITY_INFO[state.facility].startLabel;
     if (state.battle) {
       renderActions(state.battle);
       renderParty(state.battle.player.team, $('#party-list'));
@@ -2391,21 +3149,22 @@ function bindBattleEvents() {
   });
   $('#stay-in-battle').addEventListener('click', () => leaveDialog.close());
   $('#confirm-leave-run').addEventListener('click', () => {
+    const endedOn = state.battleFloor ?? currentFloor();
     leaveDialog.close();
     document.body.classList.remove('battle-view-active');
     stopBattleMusic();
     $('#battle-screen').hidden = true;
     $('#builder-screen').hidden = false;
-    // Leaving mid-battle ends the run right now. Without this the "in progress" flag stays set and
-    // the loss would be recorded later, when the save is next loaded (e.g. on a facility switch).
-    const endedOn = resolveAbandonedBattle(state.save);
+    failRun(state.save);
+    if (state.facility === 'randoms') state.team = [];
     $('#floor-number').textContent = String(currentFloor()).padStart(2, '0');
-    if (endedOn) showToast(`Run ended on floor ${endedOn}.`);
+    showToast(`Run ended on floor ${endedOn}.`);
   });
   leaveDialog.addEventListener('click', event => {
     if (event.target === leaveDialog) leaveDialog.close();
   });
   $('#next-battle').addEventListener('click', startBattle);
+  bindHoverCards();
   document.querySelectorAll('[data-facility]').forEach(button => button.addEventListener('click', async () => {
     try { await changeFacility(button.dataset.facility); setBuilderView(false); }
     catch (error) { showToast(error.message); }
@@ -2429,9 +3188,27 @@ function bindBattleEvents() {
     $('#history-tab').classList.toggle('active', history);
     if (history) renderHistory();
   };
+  const continueDialog = $('#continue-run-confirmation');
+  $('#continue-saved-run').addEventListener('click', () => {
+    continueDialog.close();
+    startBattle();
+  });
+  $('#close-saved-run').addEventListener('click', () => {
+    continueDialog.close();
+    failRun(state.save);
+    state.team = state.facility === 'randoms'
+      ? []
+      : ensureTeamDefaults(Array.isArray(state.save.team) && state.save.team.length === 6
+        ? state.save.team
+        : clone(SAMPLE_TEAM));
+    renderRoster();
+    if (state.facility !== 'randoms') renderEditor().catch(error => showToast(error.message));
+    $('#floor-number').textContent = String(currentFloor()).padStart(2, '0');
+    showToast('Saved run closed. Start a new run from the team builder.');
+  });
   $('#team-tab').addEventListener('click', () => setBuilderView(false));
   $('#history-tab').addEventListener('click', () => setBuilderView(true));
-  $('#clear-history').addEventListener('click', () => { state.save.history = []; commitSave(); renderHistory(); });
+  $('#clear-history').addEventListener('click', () => { state.save.history = []; renderHistory(); });
 }
 
 async function initialize() {
@@ -2441,22 +3218,21 @@ async function initialize() {
     state.movesById = new Map(state.dex.moves.map(move => [move.id, move]));
     populateSpeciesPicker();
 
-    announceAbandonedBattle(resolveAbandonedBattle(state.save), state.facility);
     const savedTeam = state.save.team;
     state.team = ensureTeamDefaults(Array.isArray(savedTeam) && savedTeam.length === 6 ? savedTeam : clone(SAMPLE_TEAM));
     renderRoster();
     bindEditorEvents();
     bindBattleEvents();
     await renderEditor();
-    $('#dex-label').textContent = state.facility === 'little-cup' ? 'LITTLE CUP' : 'DEX';
-    const initialLevelLabel = state.facility === 'little-cup' ? 'LEVEL 5' : 'LEVEL 50';
-    $('#rule-level').textContent = initialLevelLabel;
-    $('#team-rule-level').textContent = initialLevelLabel;
-    $('#log-level').textContent = initialLevelLabel;
+    applyFacilityLabels(state.facility);
     if (state.facility !== 'tower') await changeFacility(state.facility);
     $('#floor-number').textContent = String(currentFloor()).padStart(2, '0');
     $('#start-battle').disabled = false;
     $('#builder-error').hidden = true;
+    if (state.save.runActive) {
+      $('#saved-run-floor').textContent = String(currentFloor());
+      $('#continue-run-confirmation').showModal();
+    }
   } catch (error) {
     $('#builder-error').textContent = `The simulator could not load its Generation 3 data: ${error.message}`;
     $('#builder-error').hidden = false;

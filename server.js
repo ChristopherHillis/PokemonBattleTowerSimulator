@@ -6,9 +6,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Showdown from 'pokemon-showdown';
 import {
-  HP_TYPE_ORDER, PHYSICAL_TYPES_GEN3, getHiddenPower, hiddenPowerIvsFor,
-  hiddenPowerTypeOfMove, describeHiddenPowerIvs, applyHiddenPowerToSet,
-} from './hidden-power.js';
+  BATTLE_LEVELS, FIELD_EFFECTS, HAZARD_IDS, HP_TYPE_ORDER, MAX_STAT_EV, MAX_TOTAL_EV, PHYSICAL_TYPES_GEN3, SCREEN_IDS, STAT_KEYS, VOLATILE_IDS,
+  applyHiddenPowerToSet, describeHiddenPowerIvs, facilityOrDefault, getHiddenPower, hiddenPowerTypeOfMove,
+  levelFor, moveDisplayName, perfectIvs,
+} from './public/battle-data.js';
 
 const { Battle, Dex, TeamValidator } = Showdown;
 const root = path.dirname(fileURLToPath(import.meta.url));
@@ -118,7 +119,6 @@ const natures = dex.natures.all().map(nature => ({
   plus: nature.plus || null,
   minus: nature.minus || null,
 }));
-const typeNames = dex.types.all().map(type => type.name);
 const natureIds = new Set(natures.map(nature => Dex.toID(nature.name)));
 const gen3Types = [...new Set(speciesList.flatMap(species => species.types))];
 const typeChart = Object.fromEntries(gen3Types.map(attackingType => [
@@ -263,7 +263,7 @@ function validateTeam(team, facility = 'tower') {
     if (facility === 'little-cup' && !isLittleCupEligible(speciesId)) {
       return `${speciesById.get(speciesId).name} is not eligible for Little Cup.`;
     }
-    const expectedLevel = facility === 'little-cup' ? 5 : 50;
+    const expectedLevel = levelFor(facility);
     if (set.level !== expectedLevel) return `Pokémon ${position} must be level ${expectedLevel}.`;
     if (set.name != null && (typeof set.name !== 'string' || set.name.length > 18 || /[|\r\n]/.test(set.name))) {
       return `Pokémon ${position} has an invalid nickname.`;
@@ -297,11 +297,10 @@ function validateTeam(team, facility = 'tower') {
     }
 
     const evTotal = Object.values(set.evs || {}).reduce((total, value) => total + Number(value || 0), 0);
-    if (evTotal > 508 || Object.values(set.evs || {}).some(value => !Number.isInteger(value) || value < 0 || value > 255)) {
+    if (evTotal > MAX_TOTAL_EV || Object.values(set.evs || {}).some(value => !Number.isInteger(value) || value < 0 || value > MAX_STAT_EV)) {
       return `${speciesData.name} has an invalid EV spread.`;
     }
-    const stats = ['hp', 'atk', 'def', 'spa', 'spd', 'spe'];
-    if (!set.ivs || stats.some(stat => !Number.isInteger(set.ivs[stat]) || set.ivs[stat] < 0 || set.ivs[stat] > 31)) {
+    if (!set.ivs || STAT_KEYS.some(stat => !Number.isInteger(set.ivs[stat]) || set.ivs[stat] < 0 || set.ivs[stat] > 31)) {
       return `${speciesData.name} has invalid IVs.`;
     }
     // Hidden Power: the chosen type must match what the IVs actually produce.
@@ -319,6 +318,10 @@ function validateTeam(team, facility = 'tower') {
   }
   const validationErrors = teamValidator.validateTeam(team);
   return validationErrors?.[0] || null;
+}
+
+function withMaxFriendship(team) {
+  return team.map(set => ({ ...set, happiness: 255 }));
 }
 
 function pickRandom(itemsList) {
@@ -348,7 +351,7 @@ function createOpponentTeamAttempt(facility = 'tower') {
     if (usedSpecies.has(species.id)) continue;
     usedSpecies.add(species.id);
 
-    const level = facility === 'little-cup' ? 5 : 50;
+    const level = levelFor(facility);
     const set = createSmogonSet(species, level) || createRandomBattleSet(species, usedItems, level);
     if (!set) continue;
     set.shiny = Math.random() < 1 / 4096;
@@ -396,14 +399,14 @@ function normalizeOpponentSet(species, sourceSet, level = 50) {
     level,
     nature: chooseOption(sourceSet.nature) || 'Serious',
     evs: chooseOption(sourceSet.evs) || {},
-    ivs: { hp: 31, atk: 31, def: 31, spa: 31, spd: 31, spe: 31, ...(sourceSet.ivs || {}) },
+    ivs: { ...perfectIvs(), ...(sourceSet.ivs || {}) },
     moves: normalizeSetMoves(sourceSet.moves, species.id, level),
   };
   if (!set.moves || !set.ivs || Array.isArray(set.ivs)) return null;
   // Resolve Hidden Power: concrete type name + IVs that actually produce it.
   if (!applyHiddenPowerToSet(set, { speciesTypes: species.types })) return null;
-  if (Object.values(set.evs).some(value => !Number.isInteger(value) || value < 0 || value > 255) ||
-    Object.values(set.evs).reduce((total, value) => total + value, 0) > 508) return null;
+  if (Object.values(set.evs).some(value => !Number.isInteger(value) || value < 0 || value > MAX_STAT_EV) ||
+    Object.values(set.evs).reduce((total, value) => total + value, 0) > MAX_TOTAL_EV) return null;
   if (teamValidator.validateTeam([set])) return null;
   return set;
 }
@@ -457,7 +460,7 @@ function createRandomBattleSet(species, usedItems, level = 50) {
         level,
         nature: 'Serious',
         evs: { hp: 84, atk: 84, def: 84, spa: 84, spd: 84, spe: 84 },
-        ivs: { hp: 31, atk: 31, def: 31, spa: 31, spd: 31, spe: 31 },
+        ivs: perfectIvs(),
         moves: selectedMoves,
       };
       if (!applyHiddenPowerToSet(set, { speciesTypes: species.types, randomizeGeneric: true })) return null;
@@ -465,6 +468,12 @@ function createRandomBattleSet(species, usedItems, level = 50) {
     })
     .filter(Boolean);
   return options.length ? pickRandom(options) : null;
+}
+
+// Showdown keeps shininess on the Pokémon's set (and in its details string, "Gengar, L50, shiny"),
+// not on a `shiny` field of the Pokémon itself. Reading `pokemon.shiny` always gave false.
+function isShinyPokemon(pokemon) {
+  return Boolean(pokemon?.set?.shiny) || /(?:^|, )shiny(?:,|$)/.test(String(pokemon?.details || ''));
 }
 
 function pokemonSummary(pokemon, { revealMoves = false, slot = 0, hidden = false } = {}) {
@@ -481,13 +490,11 @@ function pokemonSummary(pokemon, { revealMoves = false, slot = 0, hidden = false
     maxhp: pokemon.maxhp,
     status: pokemon.status,
     fainted: pokemon.fainted,
-    shiny: Boolean(pokemon.shiny),
+    shiny: isShinyPokemon(pokemon),
     active: pokemon.isActive,
     boosts: { ...pokemon.boosts },
-    volatiles: {
-      leechseed: Boolean(pokemon.volatiles.leechseed),
-      endure: Boolean(pokemon.volatiles.endure),
-    },
+    // Every effect in VOLATILE_EFFECTS (battle-data.js), so the page can draw whichever it supports.
+    volatiles: Object.fromEntries(VOLATILE_IDS.map(id => [id, Boolean(pokemon.volatiles[id])])),
   };
   if (revealMoves === true) {
     const nature = pokemon.set.nature || 'Serious';
@@ -497,7 +504,7 @@ function pokemonSummary(pokemon, { revealMoves = false, slot = 0, hidden = false
       item: pokemon.item || '',
       ability: pokemon.ability,
       nature,
-      stats: Object.fromEntries(['hp', 'atk', 'def', 'spa', 'spd', 'spe'].map(stat => [
+      stats: Object.fromEntries(STAT_KEYS.map(stat => [
         stat,
         stat === 'hp' ? pokemon.maxhp : pokemon.getStat(stat),
       ])),
@@ -506,43 +513,36 @@ function pokemonSummary(pokemon, { revealMoves = false, slot = 0, hidden = false
   if (revealMoves) {
     summary.moves = pokemon.moveSlots
       .filter(move => revealMoves === 'used' ? move.used : true)
-      .map(move => ({
-        id: move.id,
-        name: move.move,
-        pp: move.pp,
-        maxpp: move.maxpp,
-        ...(move.id === 'hiddenpower' ? hiddenPowerMoveInfo(pokemon) : {}),
-      }));
+      .map(move => {
+        const hiddenPower = move.id === 'hiddenpower' ? hiddenPowerMoveInfo(pokemon) : null;
+        return {
+          id: move.id,
+          name: moveDisplayName({ id: move.id, name: move.move, type: hiddenPower?.type }),
+          pp: move.pp,
+          maxpp: move.maxpp,
+          ...hiddenPower,
+        };
+      });
   }
   return summary;
 }
 
 function getSideHazards(side) {
-  const hazards = {
-    spikes: 'Spikes',
-    stealthrock: 'Stealth Rock',
-    toxicspikes: 'Toxic Spikes',
-    stickyweb: 'Sticky Web',
-  };
-  return Object.entries(hazards)
-    .filter(([id]) => side.sideConditions[id])
-    .map(([id, name]) => ({
+  return HAZARD_IDS
+    .filter(id => side.sideConditions[id])
+    .map(id => ({
       id,
-      name,
+      name: FIELD_EFFECTS[id].name,
       layers: Math.max(1, Number(side.sideConditions[id].layers) || 1),
     }));
 }
 
 function getSideScreens(side) {
-  const screens = {
-    reflect: 'Reflect',
-    lightscreen: 'Light Screen',
-  };
-  return Object.entries(screens)
-    .filter(([id]) => side.sideConditions[id])
-    .map(([id, name]) => ({
+  return SCREEN_IDS
+    .filter(id => side.sideConditions[id])
+    .map(id => ({
       id,
-      name,
+      name: FIELD_EFFECTS[id].name,
       turns: Number.isFinite(side.sideConditions[id].duration)
         ? side.sideConditions[id].duration
         : null,
@@ -707,7 +707,7 @@ function weatherMoveUtility(battle, source, moveData) {
 
 function hazardMoveUtility(battle, source, target, moveData) {
   if (!moveData.sideCondition) return 0;
-  const hazard = ['spikes', 'stealthrock', 'toxicspikes', 'stickyweb'].includes(moveData.sideCondition);
+  const hazard = HAZARD_IDS.includes(moveData.sideCondition);
   const side = hazard ? target.side : source.side;
   if (side.sideConditions[moveData.sideCondition]) return 0;
   if (!hazard) return 12;
@@ -1009,10 +1009,6 @@ async function handleApi(request, response, url) {
   if (request.method === 'GET' && url.pathname === '/api/dex') {
     sendJson(response, 200, {
       species: speciesList, items, abilities, moves, natures, types: gen3Types, typeChart,
-      hiddenPower: {
-        types: HP_TYPE_ORDER,
-        presets: Object.fromEntries(HP_TYPE_ORDER.map(type => [type, hiddenPowerIvsFor(type)])),
-      },
     });
     return;
   }
@@ -1078,7 +1074,8 @@ async function handleApi(request, response, url) {
 
   if (request.method === 'GET' && url.pathname === '/api/learnset') {
     const speciesId = Dex.toID(url.searchParams.get('species') || '');
-    const level = Number(url.searchParams.get('level')) === 5 ? 5 : 50;
+    const requestedLevel = Number(url.searchParams.get('level'));
+    const level = BATTLE_LEVELS.includes(requestedLevel) ? requestedLevel : levelFor('tower');
     const learnableMoves = getLearnsetMoves(speciesId, level);
     if (!learnableMoves) {
       sendJson(response, 404, { error: 'Choose a Generation 3 Pokémon first.' });
@@ -1110,9 +1107,11 @@ async function handleApi(request, response, url) {
 
   if (request.method === 'POST' && url.pathname === '/api/battles') {
     const payload = await readJson(request);
-    const facility = ['little-cup', 'randoms'].includes(payload?.facility) ? payload.facility : 'tower';
+    const facility = facilityOrDefault(payload?.facility);
     const generatedRandoms = facility === 'randoms';
-    const playerTeam = generatedRandoms ? createOpponentTeam('tower') : payload?.team;
+    const playerTeam = generatedRandoms && (!Array.isArray(payload?.team) || payload.team.length === 0)
+      ? createOpponentTeam('tower')
+      : payload?.team;
     const problem = validateTeam(playerTeam, facility === 'little-cup' ? 'little-cup' : 'tower');
     if (problem) {
       sendJson(response, 400, { error: problem });
@@ -1120,11 +1119,11 @@ async function handleApi(request, response, url) {
     }
 
     const id = randomUUID();
-    const opponentTeam = createOpponentTeam(facility);
+    const opponentTeam = withMaxFriendship(createOpponentTeam(facility));
     const trainerName = pickRandom(trainerNames);
     const battle = new Battle({
       formatid: 'gen3customgame',
-      p1: { name: 'You', team: playerTeam },
+      p1: { name: 'You', team: withMaxFriendship(playerTeam) },
       p2: { name: trainerName, team: opponentTeam },
     });
     const entry = {
@@ -1241,7 +1240,7 @@ const server = http.createServer(async (request, response) => {
       return;
     }
     const contents = await readFile(filename);
-    const mutablePageAsset = ['index.html', 'app.js', 'styles.css', 'showdown-animations.js'].includes(relativePath.replaceAll(path.sep, '/'));
+    const mutablePageAsset = ['index.html', 'app.js', 'styles.css', 'showdown-animations.js', 'battle-data.js'].includes(relativePath.replaceAll(path.sep, '/'));
     response.writeHead(200, {
       'Content-Type': contentTypes[path.extname(filename)],
       'Cache-Control': mutablePageAsset ? 'no-store' : 'public, max-age=31536000, immutable',
