@@ -3750,7 +3750,7 @@ opacity:0.5
 },'accel');
 attacker.anim({
 x:defender.x,
-y:defender.x,
+y:defender.y,
 z:defender.behind(100),
 opacity:0,
 time:100

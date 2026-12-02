@@ -346,7 +346,7 @@ h1 em { color: var(--acid); font-weight: 500; font-style: normal; }
 .showdown-effect-sidecondition-auroraveil, .showdown-effect-sidecondition-reflect, .showdown-effect-sidecondition-safeguard, .showdown-effect-sidecondition-lightscreen, .showdown-effect-sidecondition-mist { border: 2px solid rgba(164,218,242,.8); border-radius: 50%; background: radial-gradient(ellipse, rgba(164,218,242,.25), transparent 70%); }
 .showdown-background-effect { position: absolute; z-index: 1; inset: 0; pointer-events: none; }
 .showdown-bg-tint { position: absolute; z-index: 1; inset: 0; opacity: 0; pointer-events: none; }
-.battle-mon-info { position: relative; z-index: 3; display: grid; grid-template-rows: 14px 9px minmax(12px, auto); row-gap: 4px; align-content: start; width: 100%; min-width: 0; padding: 7px 10px; border: 0; background: transparent; box-shadow: none; }
+.battle-mon-info { position: relative; z-index: 3; display: grid; grid-template-rows: 14px 10px 9px minmax(12px, auto); row-gap: 4px; align-content: start; width: 100%; min-width: 0; padding: 7px 10px; border: 0; background: transparent; box-shadow: none; }
 .battle-stat-tooltip { position:absolute; z-index:12; left:50%; top:50%; display:none; width:164px; padding:9px 11px; transform:translate(-50%,-50%); border:1px solid rgba(196,238,118,.4); background:rgba(14,22,29,.97); box-shadow:0 8px 24px rgba(0,0,0,.6); color:#c8d3ce; pointer-events:none; }
 .battle-stat-tooltip b { color:#eef5e9; font:600 9px var(--mono); }
 .battle-stat-row { display:flex; justify-content:space-between; gap:7px; padding-top:5px; color:#cad3d0; font:8px var(--mono); }
@@ -359,6 +359,8 @@ h1 em { color: var(--acid); font-weight: 500; font-style: normal; }
 .opponent-side .battle-mon-info, .player-side .battle-mon-info { align-self: center; }
 .opponent-side .battle-mon-info, .player-side .battle-mon-info { width: min(100%, 340px); justify-self: center; }
 .battle-name-row { display: flex; justify-content: flex-start; align-items: baseline; gap: 6px; min-width: 0; margin-bottom: 0; }
+.battle-types { display: flex; align-items: center; gap: 3px; min-width: 0; overflow: hidden; }
+.battle-types .type-chip { padding: 1px 3px; font-size: 6px; letter-spacing: .03em; }
 .battle-name-row b { overflow: hidden; color: #eff3ea; font: 600 12px var(--display); text-overflow: ellipsis; white-space: nowrap; }
 .battle-name-separator { color: #71817e; font: 8px var(--mono); }
 .battle-status { overflow: hidden; color: #9aa8a6; font: 700 7px/1 var(--mono); text-overflow: ellipsis; white-space: nowrap; }
@@ -541,6 +543,10 @@ body.hover-cards-suppressed .battle-mon-info:hover ~ .battle-stat-tooltip { disp
 .log-entry.log-boost-down { color: #f0a08d; }
 .log-entry.log-turn { color: var(--acid); font: 9px var(--mono); letter-spacing: .08em; }
 .log-entry.log-system { color: #8d9da1; }
+.battle-log-type-chips { display: inline-flex; align-items: center; gap: 4px; height: auto; margin: 0 4px; vertical-align: middle; }
+.battle-log-type-chips .type-chip { padding: 2px 6px; font-size: 8px; }
+.turn-event-line .battle-log-type-chips { margin: 0 0 0 4px; }
+.turn-event-line .battle-log-type-chips .type-chip { padding: 1px 3px; font-size: 6px; }
 .log-footer { margin-top: auto; padding: 13px 17px; border-top: 1px solid rgba(134,154,165,.13); color: #76858b; font: 8px var(--mono); letter-spacing: .05em; }
 .log-footer span { color: var(--acid); padding: 0 4px; }
 .toast { position: fixed; right: 25px; bottom: 23px; z-index: 10; max-width: min(390px, calc(100vw - 50px)); padding: 12px 16px; border: 1px solid rgba(255,136,109,.4); background: #241e20; color: #ffb09b; box-shadow: 0 8px 25px rgba(0,0,0,.35); font-size: 11px; }

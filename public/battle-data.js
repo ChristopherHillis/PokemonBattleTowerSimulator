@@ -5,12 +5,15 @@
 
 const toId = text => String(text ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
-// ---- Facilities (the three Battle Tower modes) ---------------------------------------
-export const FACILITIES = ['tower', 'little-cup', 'randoms'];
+// ---- Facilities ---------------------------------------------------------------------
+export const FACILITIES = ['tower', 'little-cup', 'randoms', 'metronome'];
+export const GENERATED_TEAM_FACILITIES = ['randoms', 'metronome'];
+export const isGeneratedTeamFacility = facility => GENERATED_TEAM_FACILITIES.includes(facility);
 export const FACILITY_INFO = {
     tower: { label: 'Singles', level: 50, dexLabel: 'DEX', startLabel: 'ENTER THE TOWER' },
     'little-cup': { label: 'Little Cup', level: 5, dexLabel: 'LITTLE CUP', startLabel: 'ENTER LITTLE CUP' },
     randoms: { label: 'Randoms', level: 50, dexLabel: 'RANDOMS', startLabel: 'ENTER RANDOMS TOWER' },
+    metronome: { label: 'Metronome Tower', level: 50, dexLabel: 'METRONOME', startLabel: 'ENTER METRONOME TOWER' },
 };
 export const facilityOrDefault = value => (FACILITIES.includes(value) ? value : 'tower');
 export const levelFor = facility => FACILITY_INFO[facilityOrDefault(facility)].level;
@@ -106,6 +109,13 @@ export const VOLATILE_EFFECTS = {
         start: name => `${name} became confused!`,
         end: name => `${name} snapped out of confusion!`,
         activate: name => `${name} is confused!`,
+    },
+    trapped: {
+        chip: { label: 'BLOCKED', title: 'A trapping effect prevents this Pokémon from switching.', tone: 'negative' },
+        float: 'BLOCKED!',
+        start: name => `${name} became trapped!`,
+        end: name => `${name} is no longer trapped.`,
+        activate: name => `${name} was trapped!`,
     },
     taunt: {
         chip: { label: 'TAUNTED', title: "Can't use status moves", tone: 'negative' },

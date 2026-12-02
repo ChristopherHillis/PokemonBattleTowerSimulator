@@ -11657,6 +11657,9 @@ z:defender.behind(-5),
 time:300
 },'accel');
 attacker.anim({
+x:attacker.x,
+y:attacker.y,
+z:attacker.z,
 time:500
 },'ballistic2Back');
 defender.delay(580);

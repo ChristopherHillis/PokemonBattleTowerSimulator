@@ -3,7 +3,7 @@ import { playShowdownMove, playShowdownPrepare } from './showdown-animations.js?
 // server also imports, so the page and the server can never disagree.
 import {
   BATTLE_LEVELS, FACILITIES, FACILITY_INFO, FIELD_EFFECTS, HP_TYPE_ORDER, MAX_IV, STAGE_STATS, STATS,
-  STAT_KEYS, effectId, effectName, facilityOrDefault, getHiddenPower, hiddenPowerIvsFor,
+  STAT_KEYS, effectId, effectName, facilityOrDefault, getHiddenPower, hiddenPowerIvsFor, isGeneratedTeamFacility,
   hiddenPowerTypeOfMove, levelFor, perfectIvs, spriteSources, statFloatLabel, statName, VOLATILE_EFFECTS,
   VOLATILE_IDS, moveDisplayName, MAX_STAT_EV, MAX_TOTAL_EV, gen3Stat, modifiedSpeed, speedRange,
 } from './battle-data.js?v=3';
@@ -68,7 +68,7 @@ function savedMusicVolume() {
   }
 }
 
-// ---- Saves: one independent slot per facility (singles, little cup, randoms) -----
+// ---- Saves: one independent slot per facility ------------------------------------
 // Each slot holds that facility's last completed-battle checkpoint and run history.
 const SAVE_VERSION = 2;
 const MAX_HISTORY = 50;
@@ -324,14 +324,17 @@ function addHistory(save, floor, team, extra = {}) {
 }
 
 // A checkpoint is committed only after a battle has a clear winner.
-function recordBattleResult(winner, playerName) {
+function recordBattleResult(winner, playerName, nextPlayerTeam) {
   if (!winner || (winner !== playerName && winner !== state.battle?.opponent?.name)) return null;
   const fought = state.battleFloor ?? currentFloor();
-  state.save.team = state.team.map(mon => ({ ...mon, happiness: 255 }));
   if (winner === playerName) {
+    state.save.team = isGeneratedTeamFacility(state.facility) && Array.isArray(nextPlayerTeam)
+      ? nextPlayerTeam
+      : state.team.map(mon => ({ ...mon, happiness: 255 }));
     state.save.floor = fought + 1;
     state.save.runActive = true;
   } else {
+    state.save.team = state.team.map(mon => ({ ...mon, happiness: 255 }));
     addHistory(state.save, fought, state.team);
     state.save.floor = 1;
     state.save.runActive = false;
@@ -509,7 +512,7 @@ function renderRoster() {
   });
   $('#add-pokemon').disabled = state.team.length >= MAX_TEAM_SIZE;
   $('#add-pokemon').hidden = state.team.length >= MAX_TEAM_SIZE;
-  $('#start-battle').disabled = state.busy || (state.facility !== 'randoms' && state.team.length === 0);
+  $('#start-battle').disabled = state.busy || (!isGeneratedTeamFacility(state.facility) && state.team.length === 0);
   saveTeamBank();
 }
 
@@ -1354,6 +1357,7 @@ function renderSide(side, pokemon, prefix) {
   status.textContent = pokemon.status ? battleStatusCode(pokemon.status) : '—';
   status.className = `battle-status${pokemon.status ? ` status-${pokemon.status}` : ''}`;
   status.title = pokemon.status ? statusName(pokemon.status) : '';
+  renderBattleTypes(pokemon, prefix);
   renderBattleEffects(pokemon, $(`#${prefix}-effects`));
   setHoverPokemon(pokemon, prefix);
   setHealthBar(health, pokemon);
@@ -1367,6 +1371,12 @@ function renderSide(side, pokemon, prefix) {
   positionBattleHud(prefix);
   positionBattleFieldVisuals(prefix);
   positionFieldScreenBadge(prefix);
+}
+
+function renderBattleTypes(pokemon, prefix) {
+  const container = $(`#${prefix}-types`);
+  const types = Array.isArray(pokemon?.types) ? pokemon.types : [];
+  container.replaceChildren(...types.map(makeTypeChip));
 }
 
 function resetBattleSpriteMotion(sprite) {
@@ -2243,7 +2253,7 @@ function getBattleLine(raw, hpChangePercent = null) {
     brn: 'burned', frz: 'frozen', par: 'paralyzed', psn: 'poisoned',
     slp: 'put to sleep', tox: 'badly poisoned',
   })[parts[3]] || parts[3];
-  const event = (text, className = 'log-system') => ({ text, className });
+  const event = (text, className = 'log-system', typeChips = null) => ({ text, className, typeChips });
   switch (command) {
     case 'turn':
       return event(`Turn ${parts[2]}`, 'log-turn');
@@ -2326,6 +2336,11 @@ function getBattleLine(raw, hpChangePercent = null) {
       return event(`${from || actor(parts[2])}${from ? "'s" : ''} ${effect} activated!`);
     }
     case '-start': {
+      if (effectId(parts[3]) === 'typechange') {
+        const types = String(parts[4] || '').split('/').filter(Boolean);
+        if (types.length) return event(`${actor(parts[2])} changed type to:`, 'log-system', types);
+        return event(`${actor(parts[2])} changed type!`);
+      }
       const start = VOLATILE_EFFECTS[effectId(parts[3])]?.start;
       return event(start ? start(actor(parts[2])) : `${actor(parts[2])}: ${effectName(parts[3])} started!`);
     }
@@ -2718,19 +2733,28 @@ async function appendBattleLogEvents(lines, battle, transitions, previousBattle,
   const lastMoveBySide = new Map();
   const appendEvent = event => {
     if (!event) return;
+    const makeEventContent = () => {
+      const content = document.createElement('span');
+      content.textContent = event.text;
+      if (event.typeChips?.length) {
+        const chips = document.createElement('span');
+        chips.className = 'type-chips battle-log-type-chips';
+        chips.append(...event.typeChips.map(makeTypeChip));
+        content.append(chips);
+      }
+      return content;
+    };
     if (!/^Turn \d+$/.test(event.text)) {
       const liveRow = document.createElement('div');
       liveRow.className = `turn-event-line ${event.className}`;
-      liveRow.textContent = event.text;
+      liveRow.append(makeEventContent());
       const liveFeed = $('#battle-turn-message');
       liveFeed.append(liveRow);
       while (liveFeed.children.length > 4) liveFeed.firstElementChild.remove();
     }
     const row = document.createElement('div');
     row.className = `log-entry ${event.className}`;
-    const text = document.createElement('span');
-    text.textContent = event.text;
-    row.append(text);
+    row.append(makeEventContent());
     log.append(row);
     log.scrollTop = log.scrollHeight;
   };
@@ -2802,7 +2826,8 @@ async function appendBattleLogEvents(lines, battle, transitions, previousBattle,
     const volatileId = effectId(parts[3]);
     const volatile = VOLATILE_EFFECTS[volatileId];
     if (sidePrefix && volatile) {
-      const starting = command === '-start' || (command === '-singleturn' && volatile.singleTurn);
+      const starting = command === '-start' || (command === '-singleturn' && volatile.singleTurn) ||
+        (command === '-activate' && volatileId === 'trapped');
       if (starting || command === '-end') {
         updateHudVolatile(sidePrefix, visibleActive.get(sidePrefix), volatileId, starting);
         if (starting && volatile.chip && volatile.float && !parts.includes('[silent]')) {
@@ -2848,6 +2873,18 @@ async function appendBattleLogEvents(lines, battle, transitions, previousBattle,
     }
     if (sidePrefix && ['-formechange', 'detailschange', '-transform'].includes(command)) {
       try { applyFormeVisual(command, parts, sidePrefix, visibleActive); } catch { /* the final snapshot fixes the sprite */ }
+    }
+    if (sidePrefix && command === '-start' && effectId(parts[3]) === 'typechange') {
+      const visual = visibleActive.get(sidePrefix);
+      const types = String(parts[4] || '').split('/').filter(Boolean);
+      if (visual && types.length) {
+        visual.types = types;
+        renderBattleTypes(visual, sidePrefix);
+        setHoverPokemon(visual, sidePrefix);
+        const stack = stackBySide.get(sidePrefix) || 0;
+        showFloatingBattleText(sidePrefix, 'TYPE CHANGED!', 'float-ability', stack);
+        stackBySide.set(sidePrefix, stack + 1);
+      }
     }
 
     let hpChangePercent = null;
@@ -3256,7 +3293,8 @@ function applyFacilityLabels(facility) {
   const info = FACILITY_INFO[facilityOrDefault(facility)];
   $('#start-battle .button-label').textContent = info.startLabel;
   for (const selector of ['#rule-level', '#team-rule-level', '#log-level']) $(selector).textContent = `LEVEL ${info.level}`;
-  $('#team-rule-facility').textContent = facility === 'little-cup' ? 'LITTLE CUP' : 'SINGLES';
+  $('#team-rule-facility').textContent = info.label.toUpperCase();
+  $('#battle-screen .battle-heading h1 em').textContent = info.label;
 }
 
 async function defaultTeamFor(facility) {
@@ -3285,17 +3323,31 @@ async function changeFacility(facility) {
   try { localStorage.setItem('tower-facility', facility); } catch { }
   $('#floor-number').textContent = String(currentFloor()).padStart(2, '0');
   applyFacilityLabels(facility);
-  document.querySelector('.builder-grid').hidden = facility === 'randoms';
-  $('#random-facility-note').hidden = facility !== 'randoms';
-  $('.page-heading').hidden = facility === 'randoms';
-  $('.mechanics-note').hidden = facility === 'randoms';
-  $('#team-tab').textContent = facility === 'randoms' ? 'RANDOM BATTLE' : 'TEAM BUILDER';
-  $('#team-tab').hidden = facility === 'randoms';
+  const generatedTeamFacility = isGeneratedTeamFacility(facility);
+  document.querySelector('.builder-grid').hidden = generatedTeamFacility;
+  $('#random-facility-note').hidden = !generatedTeamFacility;
+  $('.page-heading').hidden = generatedTeamFacility;
+  $('.mechanics-note').hidden = generatedTeamFacility;
+  $('#team-tab').textContent = facility === 'metronome'
+    ? 'METRONOME BATTLE'
+    : facility === 'randoms' ? 'RANDOM BATTLE' : 'TEAM BUILDER';
+  $('#team-tab').hidden = generatedTeamFacility;
+  if (facility === 'metronome') {
+    $('#generated-facility-label').textContent = 'METRONOME TOWER RULES';
+    $('#generated-facility-heading').textContent = 'Every Pokémon knows only Metronome.';
+    $('#generated-facility-description').textContent =
+      'Six unique fully evolved Pokémon at level 50. All have a neutral nature, no EVs, and a Leppa Berry.';
+  } else {
+    $('#generated-facility-label').textContent = 'RANDOM TEAM FORMAT';
+    $('#generated-facility-heading').textContent = 'Both sides receive a fresh random team.';
+    $('#generated-facility-description').textContent =
+      'Six unique fully evolved Pokémon at level 50. A fresh random team is generated for you and your opponent on every floor.';
+  }
   document.querySelectorAll('[data-facility]').forEach(button => {
     button.classList.toggle('selected', button.dataset.facility === facility);
     button.setAttribute('aria-pressed', String(button.dataset.facility === facility));
   });
-  if (facility === 'randoms') {
+  if (generatedTeamFacility) {
     state.teamBank = null;
     state.team = state.save.runActive && Array.isArray(state.save.team)
       ? ensureTeamDefaults(state.save.team)
@@ -3314,7 +3366,7 @@ async function changeFacility(facility) {
 
 function finishBattle(battle) {
   stopBattleMusic();
-  const result = recordBattleResult(battle.winner, battle.player.name);
+  const result = recordBattleResult(battle.winner, battle.player.name, battle.nextPlayerTeam);
   const fought = result?.fought ?? state.battleFloor ?? currentFloor();
   $('#floor-number').textContent = String(fought).padStart(2, '0');
   $('#battle-result').hidden = false;
@@ -3341,7 +3393,7 @@ async function startBattle() {
   setBattleLoading(true);
   try {
     prepareBattleTheme();
-    const error = null; // the server validates the team; Randoms builds its own
+    const error = null; // The server validates user-built teams and generates facility teams.
     $('#builder-error').hidden = !error;
     $('#builder-error').textContent = error || '';
     if (error) {
@@ -3352,13 +3404,13 @@ async function startBattle() {
     const battle = await api('/api/battles', {
       method: 'POST',
       body: JSON.stringify({
-        team: state.facility === 'randoms' ? [] : state.team,
+        team: isGeneratedTeamFacility(state.facility) ? (state.save.runActive ? state.save.team : []) : state.team,
         facility: state.facility,
       }),
     });
-    if (state.facility === 'randoms') {
+    if (isGeneratedTeamFacility(state.facility)) {
       state.team = battle.player.team.map(mon => ({
-        species: mon.species, name: '', level: levelFor('randoms'), item: mon.item,
+        species: mon.species, name: '', level: levelFor(state.facility), item: mon.item,
         ability: mon.ability, nature: mon.nature, moves: (mon.moves || []).map(move => move.name), evs: mon.evs || {},
         ivs: mon.ivs || perfectIvs(), shiny: mon.shiny, happiness: 255
       }));
@@ -3451,7 +3503,7 @@ function bindBattleEvents() {
     $('#battle-screen').hidden = true;
     $('#builder-screen').hidden = false;
     failRun(state.save);
-    if (state.facility === 'randoms') state.team = [];
+    if (isGeneratedTeamFacility(state.facility)) state.team = [];
     $('#floor-number').textContent = String(currentFloor()).padStart(2, '0');
     showToast(`Run ended on floor ${endedOn}.`);
   });
@@ -3470,13 +3522,13 @@ function bindBattleEvents() {
     button.setAttribute('aria-pressed', String(selected));
   });
   const setBuilderView = history => {
-    const isRandoms = state.facility === 'randoms';
+    const isGeneratedFacility = isGeneratedTeamFacility(state.facility);
     $('#history-screen').hidden = !history;
-    $('#team-tab').hidden = isRandoms;
-    document.querySelector('.builder-grid').hidden = history || isRandoms;
-    document.querySelector('.page-heading').hidden = isRandoms;
-    $('#random-facility-note').hidden = !isRandoms || history;
-    $('.mechanics-note').hidden = isRandoms;
+    $('#team-tab').hidden = isGeneratedFacility;
+    document.querySelector('.builder-grid').hidden = history || isGeneratedFacility;
+    document.querySelector('.page-heading').hidden = isGeneratedFacility;
+    $('#random-facility-note').hidden = !isGeneratedFacility || history;
+    $('.mechanics-note').hidden = isGeneratedFacility;
     document.querySelector('.builder-bottom').hidden = history;
     $('#builder-error').hidden = true
     $('#team-tab').classList.toggle('active', !history);
@@ -3491,9 +3543,9 @@ function bindBattleEvents() {
   $('#close-saved-run').addEventListener('click', () => {
     continueDialog.close();
     failRun(state.save);
-    if (state.facility === 'randoms') state.team = [];
+    if (isGeneratedTeamFacility(state.facility)) state.team = [];
     renderRoster();
-    if (state.facility !== 'randoms') renderEditor().catch(error => showToast(error.message));
+    if (!isGeneratedTeamFacility(state.facility)) renderEditor().catch(error => showToast(error.message));
     $('#floor-number').textContent = String(currentFloor()).padStart(2, '0');
     showToast('Saved run closed. Start a new run from the team builder.');
   });

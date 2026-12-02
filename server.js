@@ -8,6 +8,7 @@ import Showdown from 'pokemon-showdown';
 import {
   BATTLE_LEVELS, FIELD_EFFECTS, HAZARD_IDS, HP_TYPE_ORDER, MAX_STAT_EV, MAX_TOTAL_EV, PHYSICAL_TYPES_GEN3, SCREEN_IDS, STAT_KEYS, VOLATILE_IDS,
   applyHiddenPowerToSet, describeHiddenPowerIvs, facilityOrDefault, getHiddenPower, hiddenPowerTypeOfMove,
+  isGeneratedTeamFacility,
   levelFor, moveDisplayName, perfectIvs,
 } from './public/battle-data.js';
 
@@ -120,6 +121,8 @@ const natures = dex.natures.all().map(nature => ({
   minus: nature.minus || null,
 }));
 const natureIds = new Set(natures.map(nature => Dex.toID(nature.name)));
+const neutralNatures = ['Hardy', 'Docile', 'Serious', 'Bashful', 'Quirky'];
+const neutralNatureIds = new Set(neutralNatures.map(Dex.toID));
 const gen3Types = [...new Set(speciesList.flatMap(species => species.types))];
 const typeChart = Object.fromEntries(gen3Types.map(attackingType => [
   attackingType,
@@ -252,6 +255,9 @@ function validateTeam(team, facility = 'tower') {
   if (!Array.isArray(team) || team.length < 1 || team.length > 6) {
     return 'A team must contain between one and six Pokémon.';
   }
+  if (facility === 'metronome' && team.length !== 6) {
+    return 'Metronome Tower requires exactly six Pokémon.';
+  }
 
   const speciesSeen = new Set();
   for (const [index, set] of team.entries()) {
@@ -263,6 +269,9 @@ function validateTeam(team, facility = 'tower') {
     if (facility === 'little-cup' && !isLittleCupEligible(speciesId)) {
       return `${speciesById.get(speciesId).name} is not eligible for Little Cup.`;
     }
+    if (facility === 'metronome' && !fullyEvolvedSpecies.some(species => species.id === speciesId)) {
+      return `${speciesById.get(speciesId).name} is not fully evolved for Metronome Tower.`;
+    }
     const expectedLevel = levelFor(facility);
     if (set.level !== expectedLevel) return `Pokémon ${position} must be level ${expectedLevel}.`;
     if (set.name != null && (typeof set.name !== 'string' || set.name.length > 18 || /[|\r\n]/.test(set.name))) {
@@ -270,14 +279,22 @@ function validateTeam(team, facility = 'tower') {
     }
     if (!natureIds.has(Dex.toID(set.nature))) return `${speciesById.get(speciesId).name} has an invalid nature.`;
 
-    const learnable = new Set(getLearnsetMoves(speciesId, expectedLevel).map(move => move.id));
     if (!Array.isArray(set.moves) || set.moves.length < 1 || set.moves.length > 4) {
       return `Pokémon ${position} needs between one and four moves.`;
     }
+    if (facility === 'metronome' &&
+      (set.moves.length !== 1 || Dex.toID(set.moves[0]) !== 'metronome')) {
+      return `${speciesById.get(speciesId).name} must know only Metronome in Metronome Tower.`;
+    }
+    const learnable = facility === 'metronome'
+      ? null
+      : new Set(getLearnsetMoves(speciesId, expectedLevel).map(move => move.id));
     const moveSeen = new Set();
     for (const moveName of set.moves) {
       const moveId = normalizedMoveId(moveName);
-      if (!isLearnableMove(learnable, moveName)) return `${speciesById.get(speciesId).name} cannot learn ${moveName} in Generation 3.`;
+      if (learnable && !isLearnableMove(learnable, moveName)) {
+        return `${speciesById.get(speciesId).name} cannot learn ${moveName} in Generation 3.`;
+      }
       if (moveSeen.has(moveId)) {
         return moveId === 'hiddenpower'
           ? `${speciesById.get(speciesId).name} can only have one Hidden Power type, because the type comes from its IVs.`
@@ -288,6 +305,9 @@ function validateTeam(team, facility = 'tower') {
 
     const itemId = Dex.toID(set.item || '');
     if (itemId && !itemsById.has(itemId)) return `${set.item} is not a Generation 3 item.`;
+    if (facility === 'metronome' && itemId !== 'leppaberry') {
+      return `${speciesById.get(speciesId).name} must hold a Leppa Berry in Metronome Tower.`;
+    }
     const speciesData = dex.species.get(speciesId);
     const allowedAbilities = Object.values(speciesData.abilities)
       .filter(id => dex.abilities.get(id).gen <= 3)
@@ -299,6 +319,10 @@ function validateTeam(team, facility = 'tower') {
     const evTotal = Object.values(set.evs || {}).reduce((total, value) => total + Number(value || 0), 0);
     if (evTotal > MAX_TOTAL_EV || Object.values(set.evs || {}).some(value => !Number.isInteger(value) || value < 0 || value > MAX_STAT_EV)) {
       return `${speciesData.name} has an invalid EV spread.`;
+    }
+    if (facility === 'metronome' &&
+      (!neutralNatureIds.has(Dex.toID(set.nature)) || Object.values(set.evs || {}).some(value => value !== 0))) {
+      return `${speciesData.name} must have a neutral nature and no EVs in Metronome Tower.`;
     }
     if (!set.ivs || STAT_KEYS.some(stat => !Number.isInteger(set.ivs[stat]) || set.ivs[stat] < 0 || set.ivs[stat] > 31)) {
       return `${speciesData.name} has invalid IVs.`;
@@ -316,7 +340,7 @@ function validateTeam(team, facility = 'tower') {
       }
     }
   }
-  const validationErrors = teamValidator.validateTeam(team);
+  const validationErrors = facility === 'metronome' ? null : teamValidator.validateTeam(team);
   return validationErrors?.[0] || null;
 }
 
@@ -329,11 +353,32 @@ function pickRandom(itemsList) {
 }
 
 function createOpponentTeam(facility = 'tower') {
+  if (facility === 'metronome') return createMetronomeTeam();
   for (let attempt = 0; attempt < 20; attempt += 1) {
     const team = createOpponentTeamAttempt(facility);
     if (!teamValidator.validateTeam(team)) return team;
   }
   throw new Error('Could not generate a legal Generation 3 opponent team.');
+}
+
+function createMetronomeTeam() {
+  const pool = [...fullyEvolvedSpecies];
+  const team = [];
+  while (team.length < 6) {
+    const [species] = pool.splice(Math.floor(Math.random() * pool.length), 1);
+    team.push({
+      name: '',
+      species: species.name,
+      ability: species.abilities[0],
+      item: 'Leppa Berry',
+      level: levelFor('metronome'),
+      nature: pickRandom(neutralNatures),
+      evs: Object.fromEntries(STAT_KEYS.map(stat => [stat, 0])),
+      ivs: perfectIvs(),
+      moves: ['Metronome'],
+    });
+  }
+  return team;
 }
 
 function createOpponentTeamAttempt(facility = 'tower') {
@@ -548,7 +593,7 @@ function pokemonSummary(pokemon, { revealMoves = false, slot = 0, hidden = false
     species: pokemon.species.name,
     level: pokemon.level,
     num: pokemon.species.num,
-    types: pokemon.species.types,
+    types: pokemon.getTypes(),
     hp: pokemon.hp,
     maxhp: pokemon.maxhp,
     status: pokemon.status,
@@ -673,6 +718,7 @@ function battleState(entry) {
     field: getFieldState(battle),
     ended: battle.ended,
     winner: battle.winner || null,
+    nextPlayerTeam: entry.nextPlayerTeam || null,
     log: battle.log.slice(entry.lastLogPosition),
     player: {
       name: battle.p1.name,
@@ -1171,11 +1217,11 @@ async function handleApi(request, response, url) {
   if (request.method === 'POST' && url.pathname === '/api/battles') {
     const payload = await readJson(request);
     const facility = facilityOrDefault(payload?.facility);
-    const generatedRandoms = facility === 'randoms';
-    const playerTeam = generatedRandoms && (!Array.isArray(payload?.team) || payload.team.length === 0)
+    const generatedTeamFacility = isGeneratedTeamFacility(facility);
+    const playerTeam = generatedTeamFacility && (!Array.isArray(payload?.team) || payload.team.length === 0)
       ? createOpponentTeam(facility)
       : payload?.team;
-    const problem = validateTeam(playerTeam, facility === 'little-cup' ? 'little-cup' : 'tower');
+    const problem = validateTeam(playerTeam, facility);
     if (problem) {
       sendJson(response, 400, { error: problem });
       return;
@@ -1192,6 +1238,7 @@ async function handleApi(request, response, url) {
     const entry = {
       id,
       battle,
+      facility,
       lastLogPosition: 0,
       revealedOpponentSlots: new Set(),
       lastStrategicSwitchTurn: null,
@@ -1228,6 +1275,10 @@ async function handleApi(request, response, url) {
       return;
     }
     settleOpponentChoices(entry);
+    if (isGeneratedTeamFacility(entry.facility) && entry.battle.ended &&
+      entry.battle.winner === entry.battle.p1.name && !entry.nextPlayerTeam) {
+      entry.nextPlayerTeam = createOpponentTeam(entry.facility);
+    }
     const state = battleState(entry);
     entry.lastLogPosition = entry.battle.log.length;
     sendJson(response, 200, state);

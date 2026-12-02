@@ -35,6 +35,8 @@
             aria-label="Little Cup Tower, level 5">LITTLE CUP</button>
           <button class="facility-tab" data-facility="randoms" type="button"
             aria-label="Randoms Battle Tower, level 50">RANDOMS TOWER</button>
+          <button class="facility-tab" data-facility="metronome" type="button"
+            aria-label="Metronome Tower, level 50">METRONOME TOWER</button>
         </div>
         <div class="facility-tab-group facility-view-tabs">
           <button id="team-tab" class="facility-tab active" type="button">TEAM BUILDER</button>
@@ -181,10 +183,10 @@
         </section>
       </div>
       <div id="random-facility-note" class="random-facility-note panel" hidden>
-        <span class="section-index">RANDOM TEAM FORMAT</span>
-        <h2>Both sides receive a fresh random team.</h2>
-        <p>Six unique fully evolved Pokémon at level 50. A fresh random team is generated for you and your opponent on
-          every floor.</p>
+        <span id="generated-facility-label" class="section-index">RANDOM TEAM FORMAT</span>
+        <h2 id="generated-facility-heading">Both sides receive a fresh random team.</h2>
+        <p id="generated-facility-description">Six unique fully evolved Pokémon at level 50. A fresh random team is
+          generated for you and your opponent on every floor.</p>
       </div>
 
       <div class="builder-bottom">
@@ -229,6 +231,7 @@
                 <div class="battle-name-row"><b id="opponent-active-name">—</b><span
                     class="battle-name-separator">|</span><span id="opponent-status" class="battle-status">—</span><span
                     id="opponent-level" class="battle-level">Lv.50</span></div>
+                <div id="opponent-types" class="battle-types" aria-label="Opponent's current types"></div>
                 <div class="battle-health-row">
                   <div class="health-track"><span id="opponent-health" class="health-fill"></span></div><span
                     id="opponent-hp" class="battle-hp-percent">100%</span>
@@ -246,6 +249,7 @@
                 <div class="battle-name-row"><b id="player-active-name">—</b><span
                     class="battle-name-separator">|</span><span id="player-status" class="battle-status">—</span><span
                     id="player-level" class="battle-level">Lv.50</span></div>
+                <div id="player-types" class="battle-types" aria-label="Your current types"></div>
                 <div class="battle-health-row">
                   <div class="health-track"><span id="player-health" class="health-fill"></span></div><span
                     id="player-hp" class="battle-hp-percent">100%</span>
