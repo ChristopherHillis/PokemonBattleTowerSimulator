@@ -509,7 +509,7 @@ function renderRoster() {
   });
   $('#add-pokemon').disabled = state.team.length >= MAX_TEAM_SIZE;
   $('#add-pokemon').hidden = state.team.length >= MAX_TEAM_SIZE;
-  $('#start-battle').disabled = state.team.length === 0;
+  $('#start-battle').disabled = state.busy || (state.facility !== 'randoms' && state.team.length === 0);
   saveTeamBank();
 }
 
@@ -1987,6 +1987,18 @@ function hideHoverCard() {
   Object.assign(hoverCard, { key: null, zone: null, targets: null });
 }
 
+function suspendHoverCardsUntilNextHover() {
+  hoverCardsSuppressedUntilHover = true;
+  document.body.classList.add('hover-cards-suppressed');
+  cancelPendingTouchHover();
+  hideHoverCard();
+}
+
+function resumeHoverCards() {
+  hoverCardsSuppressedUntilHover = false;
+  document.body.classList.remove('hover-cards-suppressed');
+}
+
 // Rebuilds the open card from current data (after the team re-renders or a stat changes mid-hover).
 function refreshHoverCard() {
   if (!hoverCard.key) return;
@@ -1998,6 +2010,7 @@ function refreshHoverCard() {
 const hoverZones = []; // every place that can show a card: { zone, targets }
 let pendingTouchHover = null;
 let suppressedTouchClick = null;
+let hoverCardsSuppressedUntilHover = false;
 
 // Registers a place that shows the card: each target is { element, anchor, key, build }. Keyboard focus is handled
 // here; the pointer is handled once for the whole page (trackHoverPointer).
@@ -2005,7 +2018,10 @@ function bindHoverZone(zone, targets) {
   hoverZones.push({ zone, targets });
   zone.addEventListener('focusin', event => {
     const target = targets().find(candidate => candidate.element.contains(event.target));
-    if (target) showHoverCard(target, zone, targets);
+    if (target) {
+      resumeHoverCards();
+      showHoverCard(target, zone, targets);
+    }
   });
   zone.addEventListener('focusout', () => { if (hoverCard.zone === zone) hideHoverCard(); });
 }
@@ -2017,6 +2033,10 @@ function trackHoverPointer(event) {
   if (document.querySelector('dialog[open]')) { // a dialog is covering the battle
     hideHoverCard();
     return;
+  }
+  if (hoverCardsSuppressedUntilHover) {
+    if (!hoverTargetAtPoint(event.clientX, event.clientY)) return;
+    resumeHoverCards();
   }
   for (const { zone, targets } of hoverZones) {
     const target = targets().find(candidate => pointInRect(event, candidate.element.getBoundingClientRect()));
@@ -2058,6 +2078,7 @@ function beginTouchHover(event) {
       const current = hoverTargetAtPoint(press.x, press.y);
       if (!current) return;
       press.triggered = true;
+      resumeHoverCards();
       showHoverCard(current.target, current.zone, current.targets);
     }, 500),
   };
@@ -2159,7 +2180,10 @@ function renderParty(team, target, isOpponent = false) {
       dot.setAttribute('aria-pressed', String(isActive));
       // A disabled button may not receive pointer events in every browser; let the team row see them instead.
       dot.style.pointerEvents = dot.disabled ? 'none' : '';
-      dot.addEventListener('click', () => submitChoice(`switch ${pokemon.slot + 1}`));
+      dot.addEventListener('click', () => {
+        suspendHoverCardsUntilNextHover();
+        submitChoice(`switch ${pokemon.slot + 1}`);
+      });
     }
     if (isOpponent) {
       dot.setAttribute('aria-label', `${pokemon.species} · ${pokemon.fainted ? 'Fainted' : `${pokemon.hp}/${pokemon.maxhp} HP`}${pokemon.status ? ` · ${statusName(pokemon.status)}` : ''}`);

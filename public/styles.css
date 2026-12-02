@@ -457,6 +457,11 @@ h1 em { color: var(--acid); font-weight: 500; font-style: normal; }
 .party-move-tooltip b { display: block; margin-bottom: 5px; color: var(--acid); font: 8px var(--mono); }
 .party-move-tooltip > span { display: block; padding: 3px 0; font: 9px var(--mono); }
 .party-dot:hover .party-move-tooltip, .party-dot:focus-visible .party-move-tooltip { display: block; }
+body.hover-cards-suppressed .party-dot:hover .party-move-tooltip,
+body.hover-cards-suppressed .party-dot:focus-visible .party-move-tooltip,
+body.hover-cards-suppressed .battle-sprite:hover ~ .battle-stat-tooltip,
+body.hover-cards-suppressed .battle-sprite:focus-visible ~ .battle-stat-tooltip,
+body.hover-cards-suppressed .battle-mon-info:hover ~ .battle-stat-tooltip { display: none; }
 .party-dot.party-switchable:hover:not(:disabled), .party-dot.party-switchable:focus-visible { transform: none; transition: none; }
 .party-move-tooltip { transition: none; animation: none; }
 .party-hp-track { position: absolute; top: calc(100% + 3px); left: 0; width: 100%; height: 3px; overflow: hidden; border-radius: 2px; background: #3a4748; }
