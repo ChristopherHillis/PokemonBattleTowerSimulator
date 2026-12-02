@@ -1984,6 +1984,8 @@ function refreshHoverCard() {
 }
 
 const hoverZones = []; // every place that can show a card: { zone, targets }
+let pendingTouchHover = null;
+let suppressedTouchClick = null;
 
 // Registers a place that shows the card: each target is { element, anchor, key, build }. Keyboard focus is handled
 // here; the pointer is handled once for the whole page (trackHoverPointer).
@@ -2013,6 +2015,89 @@ function trackHoverPointer(event) {
   hideHoverCard();
 }
 
+function hoverTargetAtPoint(clientX, clientY) {
+  for (const { zone, targets } of hoverZones) {
+    const target = targets().find(candidate =>
+      pointInRect({ clientX, clientY }, candidate.element.getBoundingClientRect()));
+    if (target) return { zone, targets, target };
+  }
+  return null;
+}
+
+function cancelPendingTouchHover({ hide = false } = {}) {
+  if (!pendingTouchHover) return;
+  clearTimeout(pendingTouchHover.timer);
+  pendingTouchHover = null;
+  if (hide) hideHoverCard();
+}
+
+function beginTouchHover(event) {
+  if (event.pointerType !== 'touch' || event.button !== 0 || document.querySelector('dialog[open]')) return;
+  const found = hoverTargetAtPoint(event.clientX, event.clientY);
+  if (!found) return;
+  cancelPendingTouchHover();
+  const press = {
+    pointerId: event.pointerId,
+    x: event.clientX,
+    y: event.clientY,
+    triggered: false,
+    timer: setTimeout(() => {
+      if (pendingTouchHover !== press) return;
+      const current = hoverTargetAtPoint(press.x, press.y);
+      if (!current) return;
+      press.triggered = true;
+      showHoverCard(current.target, current.zone, current.targets);
+    }, 450),
+  };
+  pendingTouchHover = press;
+}
+
+function moveTouchHover(event) {
+  const press = pendingTouchHover;
+  if (!press || event.pointerId !== press.pointerId) return;
+  if (Math.hypot(event.clientX - press.x, event.clientY - press.y) > 12) {
+    cancelPendingTouchHover({ hide: press.triggered });
+  }
+}
+
+function endTouchHover(event) {
+  const press = pendingTouchHover;
+  if (!press || event.pointerId !== press.pointerId) return;
+  clearTimeout(press.timer);
+  pendingTouchHover = null;
+  if (press.triggered) {
+    suppressedTouchClick = { x: press.x, y: press.y, expiresAt: Date.now() + 1000 };
+  } else if (hoverCard.key) {
+    hideHoverCard();
+  }
+}
+
+function preventBattleCallout(event) {
+  if ($('#battle-screen').hidden || !hoverTargetAtPoint(event.clientX, event.clientY)) return;
+  event.preventDefault();
+  const press = pendingTouchHover;
+  if (press && !press.triggered) {
+    clearTimeout(press.timer);
+    press.triggered = true;
+    const current = hoverTargetAtPoint(press.x, press.y);
+    if (current) showHoverCard(current.target, current.zone, current.targets);
+    suppressedTouchClick = { x: press.x, y: press.y, expiresAt: Date.now() + 1000 };
+  }
+}
+
+function suppressLongPressClick(event) {
+  const press = suppressedTouchClick;
+  if (!press) return;
+  if (Date.now() > press.expiresAt) {
+    suppressedTouchClick = null;
+    return;
+  }
+  if (Math.hypot(event.clientX - press.x, event.clientY - press.y) > 24) return;
+  suppressedTouchClick = null;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+}
+
 function bindHoverCards() {
   for (const [zoneId, side] of [['party-list', 'player'], ['opponent-party-list', 'opponent']]) {
     const zone = $(`#${zoneId}`);
@@ -2031,6 +2116,14 @@ function bindHoverCards() {
     });
   }
   document.addEventListener('pointermove', trackHoverPointer);
+  document.addEventListener('pointerdown', beginTouchHover, { passive: true });
+  document.addEventListener('pointermove', moveTouchHover, { passive: true });
+  document.addEventListener('pointerup', endTouchHover, { passive: true });
+  document.addEventListener('pointercancel', event => {
+    if (pendingTouchHover?.pointerId === event.pointerId) cancelPendingTouchHover({ hide: true });
+  }, { passive: true });
+  document.addEventListener('click', suppressLongPressClick, true);
+  document.addEventListener('contextmenu', preventBattleCallout);
   document.documentElement.addEventListener('pointerleave', hideHoverCard); // the pointer left the page
   document.addEventListener('keydown', event => { if (event.key === 'Escape') hideHoverCard(); });
   // Page scroll only: the live feed scrolls by itself as lines arrive and must not close the card.
