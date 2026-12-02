@@ -1380,6 +1380,18 @@ function clearBattleMoveEffects() {
   $('#move-effect-layer').replaceChildren();
 }
 
+function resetBattleAnimationState() {
+  for (const prefix of ['player', 'opponent']) {
+    const sprite = $(`#${prefix}-sprite`);
+    sprite.classList.remove('fainting', 'recalling', 'pokemon-entering');
+    $(`#${prefix}-shadow`).classList.remove('fainting-shadow');
+    resetBattleSpriteMotion(sprite);
+    sprite.closest('.battle-side').querySelectorAll('.pokeball-throw').forEach(ball => ball.remove());
+    positionBattleHud(prefix);
+  }
+  clearBattleMoveEffects();
+}
+
 let battleHudResizeFrame = 0;
 window.addEventListener('resize', () => {
   if (!state.battle) return;
@@ -2047,7 +2059,7 @@ function beginTouchHover(event) {
       if (!current) return;
       press.triggered = true;
       showHoverCard(current.target, current.zone, current.targets);
-    }, 450),
+    }, 500),
   };
   pendingTouchHover = press;
 }
@@ -2075,14 +2087,6 @@ function endTouchHover(event) {
 function preventBattleCallout(event) {
   if ($('#battle-screen').hidden || !hoverTargetAtPoint(event.clientX, event.clientY)) return;
   event.preventDefault();
-  const press = pendingTouchHover;
-  if (press && !press.triggered) {
-    clearTimeout(press.timer);
-    press.triggered = true;
-    const current = hoverTargetAtPoint(press.x, press.y);
-    if (current) showHoverCard(current.target, current.zone, current.targets);
-    suppressedTouchClick = { x: press.x, y: press.y, expiresAt: Date.now() + 1000 };
-  }
 }
 
 function suppressLongPressClick(event) {
@@ -2665,6 +2669,14 @@ function rememberOpponentAbility(pokemon, name, nativeReveal) {
 }
 
 async function appendBattleLog(lines, battle, transitions, previousBattle, initial = false) {
+  try {
+    await appendBattleLogEvents(lines, battle, transitions, previousBattle, initial);
+  } finally {
+    resetBattleAnimationState();
+  }
+}
+
+async function appendBattleLogEvents(lines, battle, transitions, previousBattle, initial = false) {
   const log = $('#battle-log');
   const hpByActive = new Map(state.hpByActive);
   if (!hpByActive.size) {
@@ -2943,7 +2955,6 @@ async function appendBattleLog(lines, battle, transitions, previousBattle, initi
   }
   for (const [key, value] of activeHpSnapshot(battle)) hpByActive.set(key, value);
   state.hpByActive = hpByActive;
-  clearBattleMoveEffects();
 }
 
 function renderActions(battle) {
@@ -3317,7 +3328,7 @@ async function startBattle() {
     const battle = await api('/api/battles', {
       method: 'POST',
       body: JSON.stringify({
-        team: state.facility === 'randoms' && !state.save.runActive ? [] : state.team,
+        team: state.facility === 'randoms' ? [] : state.team,
         facility: state.facility,
       }),
     });
