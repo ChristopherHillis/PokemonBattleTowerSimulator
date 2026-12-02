@@ -249,8 +249,8 @@ function moveDataFor(pokemon, moveId) {
 }
 
 function validateTeam(team, facility = 'tower') {
-  if (!Array.isArray(team) || team.length !== 6) {
-    return 'A team must contain exactly six Pokémon.';
+  if (!Array.isArray(team) || team.length < 1 || team.length > 6) {
+    return 'A team must contain between one and six Pokémon.';
   }
 
   const speciesSeen = new Set();

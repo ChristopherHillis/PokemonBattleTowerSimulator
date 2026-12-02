@@ -53,33 +53,44 @@
         <div>
           <div class="eyebrow"><span>01</span> TRAINER PREPARATION</div>
           <h1>Build your <em>team</em></h1>
-          <p class="heading-copy">Six Pokémon. One shot at the top. Set your squad before stepping onto the floor.</p>
+          <p class="heading-copy">Build a team of up to six Pokémon before stepping onto the floor.</p>
         </div>
       </div>
 
       <div class="builder-grid">
         <aside class="roster-panel panel">
           <div class="panel-topline">
-            <div><span class="section-index">A / 01</span>
-              <h2>YOUR ROSTER</h2>
+            <div>
+              <h2>TEAM <span id="team-number">1</span></h2>
             </div>
             <span id="team-count" class="count-tag">06 <b>/ 06</b></span>
           </div>
+          <label class="team-name-field" for="team-name-input">
+            <span>TEAM NAME</span>
+            <input id="team-name-input" type="text" maxlength="24" placeholder="Optional custom name" autocomplete="off">
+          </label>
+          <div class="team-selector" role="group" aria-label="Select team">
+            <button type="button" class="team-select-button active" data-team-index="0" aria-pressed="true">TEAM 1</button>
+            <button type="button" class="team-select-button" data-team-index="1" aria-pressed="false">TEAM 2</button>
+            <button type="button" class="team-select-button" data-team-index="2" aria-pressed="false">TEAM 3</button>
+            <button type="button" class="team-select-button" data-team-index="3" aria-pressed="false">TEAM 4</button>
+          </div>
           <div id="roster-list" class="roster-list" aria-label="Team roster"></div>
+          <button id="add-pokemon" class="add-pokemon-button" type="button">ADD POKÉMON <span>+</span></button>
           <div class="roster-footer">
             <span class="roster-footer-icon">✳</span>
-            <span>TEAM RULES<span><span id="team-rule-level">LEVEL 50</span> · SINGLES · 6 POKÉMON</span></span>
+            <span>TEAM RULES<span><span id="team-rule-level">LEVEL 50</span> · <span id="team-rule-facility">SINGLES</span> · UP TO 6 POKÉMON</span></span>
           </div>
         </aside>
 
         <section class="editor-panel panel">
           <div class="panel-topline editor-topline">
-            <div><span class="section-index">A / 02</span>
+            <div>
               <h2>POKÉMON DETAILS</h2>
             </div>
             <div class="editor-top-actions">
               <span class="level-lock"><span>LV.</span> <b id="editor-level">50</b></span>
-              <button id="sample-team" class="text-button" type="button" title="Restore the sample team">RESET TEAM
+              <button id="sample-team" class="text-button" type="button" title="Restore this facility's default team">RESET TEAM
                 <span>↺</span></button>
             </div>
           </div>
@@ -87,10 +98,10 @@
           <div id="editor-content" class="editor-content">
             <div class="pokemon-identity">
               <div class="identity-fields">
-                <label class="field-label" for="species-search">SPECIES <span id="dex-label">DEX</span></label>
                 <div class="species-picker">
                   <input id="species-search" class="text-control" type="search"
                     placeholder="Search Pokémon by name or number" autocomplete="off" role="combobox"
+                    aria-label="Search Pokémon by name or number"
                     aria-controls="species-options" aria-expanded="true">
                   <div class="species-filter-grid">
                     <select id="species-type-filter" class="select-control" aria-label="Filter by type"></select>
@@ -143,7 +154,7 @@
                 <div id="item-detail" class="choice-detail"></div>
               </div>
               <div class="field-block"><label class="field-label" for="ability-select">ABILITY
-                  <span>SPECIES</span></label><select id="ability-select" class="select-control"></select>
+                </label><select id="ability-select" class="select-control"></select>
                 <div id="ability-detail" class="choice-detail"></div>
               </div>
               <label class="field-block"><span class="field-label">NATURE <span>25 TOTAL</span></span><select
@@ -166,6 +177,7 @@
               <div id="calculated-stats" class="calculated-stats"></div>
             </div>
           </div>
+          <div id="editor-empty" class="editor-empty" hidden>Add a Pokémon to this team to edit its details.</div>
         </section>
       </div>
       <div id="random-facility-note" class="random-facility-note panel" hidden>

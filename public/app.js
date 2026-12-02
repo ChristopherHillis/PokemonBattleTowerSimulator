@@ -74,6 +74,9 @@ const SAVE_VERSION = 2;
 const MAX_HISTORY = 50;
 
 const saveKey = facility => `tower-save-v${SAVE_VERSION}-${facility}`;
+const TEAM_COUNT = 4;
+const MAX_TEAM_SIZE = 6;
+const teamBankKey = facility => `tower-teams-v1-${facility}`;
 
 function readStoredJson(key) {
   try { return JSON.parse(localStorage.getItem(key)); } catch { return null; }
@@ -115,6 +118,24 @@ function loadSave(facility) {
   return stored?.version === SAVE_VERSION ? sanitizeSave(stored, facility) : migrateLegacySave(facility);
 }
 
+function loadTeamBank(facility, initialTeam) {
+  const stored = readStoredJson(teamBankKey(facility));
+  const hasSavedBank = [1, 2].includes(stored?.version) && Array.isArray(stored.teams);
+  const teams = Array.from({ length: TEAM_COUNT }, (_, index) => {
+    const savedTeam = hasSavedBank ? stored.teams[index] : null;
+    const team = Array.isArray(savedTeam) ? savedTeam.slice(0, MAX_TEAM_SIZE) : initialTeam;
+    return ensureTeamDefaults(clone(team));
+  });
+  const names = Array.from({ length: TEAM_COUNT }, (_, index) => {
+    const name = Array.isArray(stored?.names) ? stored.names[index] : '';
+    return typeof name === 'string' ? name.slice(0, 24) : '';
+  });
+  const selected = Number.isInteger(stored?.selected) && stored.selected >= 0 && stored.selected < TEAM_COUNT
+    ? stored.selected
+    : 0;
+  return { selected, teams, names };
+}
+
 const savedFacility = localStorage.getItem('tower-facility');
 const initialFacility = FACILITIES.includes(savedFacility) ? savedFacility : 'tower';
 
@@ -126,6 +147,8 @@ const state = {
   speciesByMove: new Map(),
   speciesFilterRequest: 0,
   team: [],
+  teamBank: null,
+  selectedTeam: 0,
   facility: initialFacility,
   selected: 0,
   battle: null,
@@ -164,7 +187,7 @@ function titleCase(value) {
 }
 
 function getSpecies(set) {
-  return state.speciesById.get(toId(set.species));
+  return state.speciesById.get(toId(set?.species));
 }
 
 function toId(value) {
@@ -383,10 +406,34 @@ function ensureTeamDefaults(team) {
   });
 }
 
+function saveTeamBank() {
+  if (!state.teamBank || !['tower', 'little-cup'].includes(state.facility)) return;
+  state.teamBank.teams[state.selectedTeam] = clone(state.team);
+  state.teamBank.selected = state.selectedTeam;
+  try {
+    localStorage.setItem(teamBankKey(state.facility), JSON.stringify({
+      version: 2,
+      selected: state.teamBank.selected,
+      teams: state.teamBank.teams,
+      names: state.teamBank.names,
+    }));
+  } catch {
+    showToast('Your browser could not save your teams. Changes may be lost when you leave this page.');
+  }
+}
+
 function renderRoster() {
   rosterList.replaceChildren();
+  if (!state.team.length) {
+    const empty = document.createElement('div');
+    empty.className = 'roster-empty';
+    empty.textContent = 'This team is empty. Add a Pokémon to get started.';
+    rosterList.append(empty);
+  }
   state.team.forEach((set, index) => {
     const species = getSpecies(set);
+    const entry = document.createElement('div');
+    entry.className = 'roster-entry';
     const button = document.createElement('button');
     button.type = 'button';
     button.className = `roster-card${index === state.selected ? ' selected' : ''}`;
@@ -406,7 +453,25 @@ function renderRoster() {
     title.textContent = set.name.trim() || species.name;
     const subtitle = document.createElement('span');
     subtitle.className = 'roster-subtitle';
-    subtitle.textContent = `${species.types.join(' / ').toUpperCase()} · ${set.item || 'NO ITEM'}`;
+    const types = document.createElement('span');
+    types.className = 'roster-types';
+    types.append(...species.types.map(makeTypeChip));
+    const heldItem = document.createElement('span');
+    heldItem.className = 'roster-item';
+    if (set.item) {
+      const item = state.dex.items.find(entry => entry.name === set.item || entry.id === toId(set.item)) ||
+        { id: toId(set.item), name: set.item };
+      const image = document.createElement('img');
+      image.className = 'roster-item-icon';
+      image.alt = item.name;
+      image.title = item.name;
+      setItemIcon(image, item);
+      heldItem.append(image);
+    } else {
+      heldItem.classList.add('no-item');
+      heldItem.textContent = 'NO ITEM';
+    }
+    subtitle.append(types, document.createTextNode(' · '), heldItem);
     meta.append(title, subtitle);
 
     const slot = document.createElement('span');
@@ -416,11 +481,36 @@ function renderRoster() {
     button.addEventListener('click', () => {
       state.selected = index;
       renderRoster();
-      renderEditor();
+      renderEditor().catch(error => showToast(error.message));
     });
-    rosterList.append(button);
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'roster-remove';
+    remove.setAttribute('aria-label', `Remove ${title.textContent} from team`);
+    remove.textContent = '×';
+    remove.addEventListener('click', () => {
+      state.team.splice(index, 1);
+      if (state.selected >= state.team.length) state.selected = Math.max(0, state.team.length - 1);
+      else if (index < state.selected) state.selected -= 1;
+      saveTeamBank();
+      renderRoster();
+      renderEditor().catch(error => showToast(error.message));
+    });
+    entry.append(button, remove);
+    rosterList.append(entry);
   });
   $('#team-count').innerHTML = `${String(state.team.length).padStart(2, '0')} <b>/ 06</b>`;
+  $('#team-number').textContent = String(state.selectedTeam + 1);
+  $('#team-name-input').value = state.teamBank?.names?.[state.selectedTeam] || '';
+  document.querySelectorAll('.team-select-button').forEach(button => {
+    const active = Number(button.dataset.teamIndex) === state.selectedTeam;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-pressed', String(active));
+  });
+  $('#add-pokemon').disabled = state.team.length >= MAX_TEAM_SIZE;
+  $('#add-pokemon').hidden = state.team.length >= MAX_TEAM_SIZE;
+  $('#start-battle').disabled = state.team.length === 0;
+  saveTeamBank();
 }
 
 function option(value, label, selected) {
@@ -531,9 +621,9 @@ function renderSpeciesOptions() {
   for (const species of speciesOptions) {
     const button = document.createElement('button');
     button.type = 'button';
-    button.className = `species-option${species.id === selectedSpecies.id ? ' selected' : ''}`;
+    button.className = `species-option${species.id === selectedSpecies?.id ? ' selected' : ''}`;
     button.setAttribute('role', 'option');
-    button.setAttribute('aria-selected', String(species.id === selectedSpecies.id));
+    button.setAttribute('aria-selected', String(species.id === selectedSpecies?.id));
     const image = document.createElement('img');
     image.className = 'species-option-sprite';
     setPartySprite(image, species);
@@ -575,10 +665,15 @@ function makeTypeChip(type) {
 
 function selectSpecies(species) {
   const set = state.team[state.selected];
+  if (!set) {
+    addPokemon(species).catch(error => showToast(error.message));
+    return;
+  }
   if (set.species === species.name) return;
   set.species = species.name;
   set.ability = species.abilities[0];
   set.moves = [];
+  saveTeamBank();
   const button = $('#start-battle');
   button.disabled = true;
   $('#species-search').value = '';
@@ -590,6 +685,14 @@ function selectSpecies(species) {
 
 async function renderEditor() {
   const set = state.team[state.selected];
+  if (!set) {
+    $('#editor-content').hidden = true;
+    $('#editor-empty').hidden = false;
+    renderRoster();
+    return;
+  }
+  $('#editor-content').hidden = false;
+  $('#editor-empty').hidden = true;
   const species = getSpecies(set);
   const battleLevel = levelFor(state.facility);
   const learnset = await loadLearnset(species, battleLevel);
@@ -628,6 +731,51 @@ async function renderEditor() {
   renderEvs(set);
   renderCalculatedStats(set, species);
   renderRoster();
+}
+
+async function createDefaultTeamSet(species) {
+  const level = levelFor(state.facility);
+  const learnset = await loadLearnset(species, level);
+  return {
+    species: species.name,
+    name: '',
+    item: '',
+    ability: species.abilities[0],
+    level,
+    nature: 'Serious',
+    evs: {},
+    ivs: perfectIvs(),
+    moves: learnset.slice(0, 4).map(move => move.name),
+  };
+}
+
+async function addPokemon(species = null) {
+  if (state.team.length >= MAX_TEAM_SIZE) return;
+  const availableSpecies = state.dex.species.filter(candidate =>
+    (state.facility !== 'little-cup' || isLittleCupEligible(candidate)) &&
+    !state.team.some(mon => toId(mon.species) === candidate.id));
+  const selectedSpecies = species || availableSpecies[0];
+  if (!selectedSpecies) {
+    showToast('No more eligible Pokémon are available to add to this team.');
+    return;
+  }
+  const set = await createDefaultTeamSet(selectedSpecies);
+  state.team.push(set);
+  state.selected = state.team.length - 1;
+  saveTeamBank();
+  renderRoster();
+  await renderEditor();
+}
+
+async function selectTeam(index) {
+  if (index === state.selectedTeam || !state.teamBank) return;
+  saveTeamBank();
+  state.selectedTeam = index;
+  state.team = ensureTeamDefaults(clone(state.teamBank.teams[index]));
+  state.selected = Math.min(state.selected, Math.max(0, state.team.length - 1));
+  $('#species-search').value = '';
+  renderRoster();
+  await renderEditor();
 }
 
 function formatNature(nature) {
@@ -971,6 +1119,21 @@ function bindItemPickerEvents() {
 
 function bindEditorEvents() {
   bindItemPickerEvents();
+  $('#editor-content').addEventListener('input', saveTeamBank);
+  $('#editor-content').addEventListener('change', saveTeamBank);
+  $('#add-pokemon').addEventListener('click', () => {
+    addPokemon().catch(error => showToast(error.message));
+  });
+  document.querySelectorAll('.team-select-button').forEach(button => button.addEventListener('click', () => {
+    selectTeam(Number(button.dataset.teamIndex)).catch(error => showToast(error.message));
+  }));
+  $('#team-name-input').addEventListener('input', event => {
+    if (!state.teamBank) return;
+    const value = event.target.value.slice(0, 24);
+    if (event.target.value !== value) event.target.value = value;
+    state.teamBank.names[state.selectedTeam] = value;
+    saveTeamBank();
+  });
   $('#species-search').addEventListener('input', renderSpeciesOptions);
   $('#species-type-filter').addEventListener('change', renderSpeciesOptions);
   $('#species-move-filter').addEventListener('change', () => {
@@ -1004,16 +1167,20 @@ function bindEditorEvents() {
     setPokemonSprite($('#editor-sprite'), { ...getSpecies(set), shiny: set.shiny });
     renderRoster();
   });
-  $('#sample-team').addEventListener('click', () => {
-    state.team = ensureTeamDefaults(clone(SAMPLE_TEAM));
-    state.selected = 0;
-    $('#species-search').value = '';
-    $('#species-type-filter').value = '';
-    $('#species-move-filter').value = '';
-    $('#species-sort-stat').value = 'name';
-    $('#species-sort-direction').value = 'asc';
-    renderRoster();
-    renderEditor().catch(error => showToast(error.message));
+  $('#sample-team').addEventListener('click', async () => {
+    try {
+      state.team = ensureTeamDefaults(await defaultTeamFor(state.facility));
+      state.selected = 0;
+      $('#species-search').value = '';
+      $('#species-type-filter').value = '';
+      $('#species-move-filter').value = '';
+      $('#species-sort-stat').value = 'name';
+      $('#species-sort-direction').value = 'asc';
+      renderRoster();
+      await renderEditor();
+    } catch (error) {
+      showToast(error.message);
+    }
   });
 }
 
@@ -2956,16 +3123,33 @@ function renderHistory() {
   }
 }
 
-// Every text that depends on the facility (button, dex label, level rules), in one place.
+// Keep facility-specific battle and roster labels in one place.
 function applyFacilityLabels(facility) {
   const info = FACILITY_INFO[facilityOrDefault(facility)];
-  $('#dex-label').textContent = info.dexLabel;
   $('#start-battle .button-label').textContent = info.startLabel;
   for (const selector of ['#rule-level', '#team-rule-level', '#log-level']) $(selector).textContent = `LEVEL ${info.level}`;
+  $('#team-rule-facility').textContent = facility === 'little-cup' ? 'LITTLE CUP' : 'SINGLES';
+}
+
+async function defaultTeamFor(facility) {
+  if (facility === 'tower') return clone(SAMPLE_TEAM);
+  const eligible = state.dex.species.filter(species => species.tier === 'LC').slice(0, MAX_TEAM_SIZE);
+  return Promise.all(eligible.map(species => createDefaultTeamSet(species)));
+}
+
+async function initialTeamFor(facility) {
+  const savedTeam = state.save.team;
+  if (Array.isArray(savedTeam) && savedTeam.length > 0 && savedTeam.length <= MAX_TEAM_SIZE) {
+    if (facility === 'tower' || savedTeam.every(mon => isLittleCupEligible(state.speciesById.get(toId(mon.species))))) {
+      return savedTeam;
+    }
+  }
+  return defaultTeamFor(facility);
 }
 
 async function changeFacility(facility) {
   const previousFacility = state.facility;
+  if (previousFacility !== facility && state.teamBank) saveTeamBank();
   if (facility !== previousFacility) {
     state.save = loadSave(facility); // each facility has its own floor, team and history
   }
@@ -2983,36 +3167,19 @@ async function changeFacility(facility) {
     button.classList.toggle('selected', button.dataset.facility === facility);
     button.setAttribute('aria-pressed', String(button.dataset.facility === facility));
   });
-  if (facility === 'little-cup') {
-    let savedLittleCup = null;
-    savedLittleCup = state.save.team;
-    if (Array.isArray(savedLittleCup) && savedLittleCup.length === 6 && savedLittleCup.every(mon => state.speciesById.get(toId(mon.species))?.tier === 'LC')) {
-      state.team = ensureTeamDefaults(savedLittleCup);
-    } else {
-      const eligible = state.dex.species.filter(species => species.tier === 'LC').slice(0, 6);
-      state.team = await Promise.all(eligible.map(async species => {
-        const learnset = await loadLearnset(species, levelFor('little-cup'));
-        return {
-          species: species.name, name: '', item: '', ability: species.abilities[0], level: levelFor('little-cup'), nature: 'Serious', evs: {},
-          ivs: perfectIvs(), moves: learnset.slice(0, 4).map(move => move.name)
-        };
-      }));
-      state.team.forEach(syncHiddenPowerIvs);
-    }
-  } else if (facility === 'randoms') {
+  if (facility === 'randoms') {
+    state.teamBank = null;
     state.team = state.save.runActive && Array.isArray(state.save.team)
       ? ensureTeamDefaults(state.save.team)
       : [];
-  } else {
-    let savedTower = null;
-    savedTower = state.save.team;
-    state.team = ensureTeamDefaults(Array.isArray(savedTower) && savedTower.length === 6 ? savedTower : clone(SAMPLE_TEAM));
-  }
-  state.selected = 0;
-  if (facility === 'randoms') {
     try { localStorage.setItem('tower-facility', facility); } catch { }
     renderRoster();
   } else {
+    const initialTeam = await initialTeamFor(facility);
+    state.teamBank = loadTeamBank(facility, initialTeam);
+    state.selectedTeam = state.teamBank.selected;
+    state.team = ensureTeamDefaults(clone(state.teamBank.teams[state.selectedTeam]));
+    state.selected = 0;
     renderRoster(); await renderEditor(); renderSpeciesOptions();
   }
 }
@@ -3196,11 +3363,7 @@ function bindBattleEvents() {
   $('#close-saved-run').addEventListener('click', () => {
     continueDialog.close();
     failRun(state.save);
-    state.team = state.facility === 'randoms'
-      ? []
-      : ensureTeamDefaults(Array.isArray(state.save.team) && state.save.team.length === 6
-        ? state.save.team
-        : clone(SAMPLE_TEAM));
+    if (state.facility === 'randoms') state.team = [];
     renderRoster();
     if (state.facility !== 'randoms') renderEditor().catch(error => showToast(error.message));
     $('#floor-number').textContent = String(currentFloor()).padStart(2, '0');
@@ -3218,14 +3381,9 @@ async function initialize() {
     state.movesById = new Map(state.dex.moves.map(move => [move.id, move]));
     populateSpeciesPicker();
 
-    const savedTeam = state.save.team;
-    state.team = ensureTeamDefaults(Array.isArray(savedTeam) && savedTeam.length === 6 ? savedTeam : clone(SAMPLE_TEAM));
-    renderRoster();
     bindEditorEvents();
     bindBattleEvents();
-    await renderEditor();
-    applyFacilityLabels(state.facility);
-    if (state.facility !== 'tower') await changeFacility(state.facility);
+    await changeFacility(state.facility);
     $('#floor-number').textContent = String(currentFloor()).padStart(2, '0');
     $('#start-battle').disabled = false;
     $('#builder-error').hidden = true;

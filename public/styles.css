@@ -133,20 +133,39 @@ h1 em { color: var(--acid); font-weight: 500; font-style: normal; }
 .roster-panel { display: flex; flex-direction: column; }
 .panel-topline { min-height: 69px; padding: 17px 19px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid rgba(134, 154, 165, .13); }
 .panel-topline h2 { margin: 5px 0 0; font: 600 13px var(--display); letter-spacing: .1em; }
+.panel-topline h2 span { color: var(--acid); }
 .section-index { font-size: 9px; color: #859395; }
 .count-tag { color: var(--acid); font: 15px var(--mono); }
 .count-tag b { color: #75818b; font-size: 10px; font-weight: 400; }
-.roster-list { padding: 9px; }
-.roster-card { width: 100%; min-height: 72px; display: grid; grid-template-columns: 39px minmax(0, 1fr) 22px; gap: 10px; align-items: center; padding: 8px 10px; border: 1px solid transparent; background: transparent; text-align: left; cursor: pointer; transition: background .16s, border-color .16s; }
+.team-selector { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; padding: 9px 9px 0; }
+.team-name-field { display: flex; align-items: center; gap: 9px; padding: 9px 12px 0; color: #84919b; font: 8px var(--mono); letter-spacing: .08em; }
+.team-name-field input { min-width: 0; flex: 1; height: 30px; padding: 0 8px; border: 1px solid #35434d; background: #151f28; color: #e1e9e5; font: 10px var(--sans); letter-spacing: normal; }
+.team-name-field input::placeholder { color: #677580; }
+.team-select-button { min-width: 0; padding: 8px 3px; border: 1px solid rgba(134,154,165,.22); background: #192630; color: #aab5b0; font: 8px var(--mono); cursor: pointer; }
+.team-select-button:hover, .team-select-button.active { border-color: rgba(196,238,118,.55); background: rgba(196,238,118,.1); color: var(--acid); }
+.roster-list { display: grid; gap: 2px; padding: 9px; }
+.roster-entry { display: grid; grid-template-columns: minmax(0, 1fr) 28px; gap: 3px; align-items: center; }
+.roster-card { position: relative; width: 100%; min-height: 72px; display: grid; grid-template-columns: 39px minmax(0, 1fr) 22px; gap: 10px; align-items: center; padding: 8px 10px; border: 1px solid transparent; background: transparent; text-align: left; cursor: pointer; transition: background .16s, border-color .16s; }
 .roster-card:hover { background: rgba(255,255,255,.025); }
 .roster-card.selected { border-color: rgba(196, 238, 118, .34); background: linear-gradient(90deg, rgba(196, 238, 118, .075), rgba(196, 238, 118, .015)); }
 .roster-card.selected::before { content: ''; position: absolute; }
+.roster-remove { width: 28px; height: 28px; border: 1px solid rgba(255,136,109,.22); background: transparent; color: #b88479; font: 16px var(--sans); cursor: pointer; }
+.roster-remove:hover { border-color: var(--coral); color: var(--coral); }
+.add-pokemon-button { min-height: 36px; display: inline-flex; align-items: center; gap: 8px; align-self: flex-start; margin: 0 18px 12px; padding: 0 12px; border: 1px solid rgba(196,238,118,.45); background: rgba(196,238,118,.08); color: var(--acid); font: 9px var(--mono); letter-spacing: .08em; cursor: pointer; transition: background .16s, border-color .16s; }
+.add-pokemon-button:hover { border-color: var(--acid); background: rgba(196,238,118,.16); }
+.add-pokemon-button span { margin: 0; font-size: 15px; }
+.roster-empty { padding: 25px 12px; color: #8d9ba4; font-size: 11px; line-height: 1.5; text-align: center; }
+.editor-empty { padding: 35px 20px; color: #8d9ba4; font-size: 12px; text-align: center; }
 .roster-avatar { display: grid; place-items: center; width: 37px; height: 37px; border-radius: 50%; background: radial-gradient(circle at 50% 70%, #35424a, #202c35 70%); }
 .roster-avatar img { width: 42px; height: 42px; object-fit: contain; image-rendering: pixelated; }
 .roster-meta { min-width: 0; }
 .roster-title, .roster-subtitle { display: block; }
 .roster-title { overflow: hidden; color: #e6ece8; font: 600 12px var(--display); text-overflow: ellipsis; white-space: nowrap; }
-.roster-subtitle { margin-top: 5px; overflow: hidden; color: #84919b; font: 9px var(--mono); text-overflow: ellipsis; white-space: nowrap; }
+.roster-subtitle { display: flex; align-items: center; gap: 5px; margin-top: 5px; overflow: hidden; color: #84919b; font: 9px var(--mono); white-space: nowrap; }
+.roster-types { min-width: 0; display: inline-flex; gap: 3px; overflow: hidden; }
+.roster-item { flex: 0 0 auto; display: inline-flex; align-items: center; }
+.roster-item-icon { width: 18px; height: 18px; object-fit: contain; image-rendering: pixelated; }
+.roster-item.no-item { color: #687780; font-size: 8px; }
 .roster-slot { color: #586671; font: 9px var(--mono); text-align: right; }
 .roster-card.selected .roster-slot { color: var(--acid); }
 .roster-footer { display: flex; gap: 11px; align-items: center; margin-top: auto; padding: 17px 19px; border-top: 1px solid rgba(134, 154, 165, .13); color: #c4cfcc; font: 10px var(--mono); letter-spacing: .07em; }
@@ -540,7 +559,7 @@ h1 em { color: var(--acid); font-weight: 500; font-style: normal; }
   h1 { font-size: 36px; }
   .builder-grid { grid-template-columns: 1fr; }
   .roster-panel { min-height: auto; }
-  .roster-list { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .roster-list { grid-template-columns: repeat(2, minmax(0,1fr)); }
   .roster-footer { display: none; }
   .editor-panel { min-height: auto; }
   .builder-bottom { align-items: stretch; flex-direction: column; }
@@ -584,7 +603,9 @@ h1 em { color: var(--acid); font-weight: 500; font-style: normal; }
   .move-list { grid-template-columns: 1fr; }
   .ev-list { grid-template-columns: repeat(3,minmax(0,1fr)); row-gap: 9px; }
   .roster-list { padding: 6px; gap: 2px; }
+  .roster-entry { grid-template-columns: minmax(0,1fr) 24px; }
   .roster-card { grid-template-columns: 32px minmax(0,1fr) 15px; gap: 7px; min-height: 62px; padding: 6px; }
+  .roster-remove { width: 24px; height: 26px; }
   .roster-avatar, .roster-avatar img { width: 32px; height: 32px; }
   .roster-title { font-size: 10px; }
   .roster-subtitle { font-size: 8px; }
