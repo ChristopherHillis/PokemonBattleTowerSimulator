@@ -52,9 +52,10 @@ function arcHeight(transition, distance, unit = 1) {
   return Math.sign(spec.lift) * Math.min(spec.max * unit, Math.abs(spec.lift) * distance);
 }
 
-// Showdown's data points at play.pokemonshowdown.com; serve those files from the local copy.
-function localizeEffectUrl(url) {
-  return String(url).replace(/^https?:\/\/[^/]+\/fx\//, EFFECT_ROOT);
+function localizeShowdownAssetUrls(value) {
+  return String(value)
+    .replace(/https?:\/\/[^/]+\/fx\//g, EFFECT_ROOT)
+    .replace(/https?:\/\/[^/]+\/sprites\/gen6bgs\//g, '/backgrounds/');
 }
 
 // Problems used to fail silently (an unknown effect draws nothing, a missing move animation plays
@@ -80,7 +81,7 @@ function checkBackgroundImages(background, moveId) {
 }
 
 function resolveEffectUrl(url) {
-  const local = localizeEffectUrl(url);
+  const local = localizeShowdownAssetUrls(url);
   return local.startsWith('/') || /^https?:/i.test(local) ? local : `${EFFECT_ROOT}${local}`;
 }
 
@@ -114,7 +115,7 @@ function getPosition(loc, data, rect, anchorSprite = null) {
 }
 
 function localizeBackground(background) {
-  return String(background).replace(/https?:\/\/[^/]+\/fx\//g, EFFECT_ROOT);
+  return localizeShowdownAssetUrls(background);
 }
 
 function makeSprite(side, scene, reset = true) {

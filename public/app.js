@@ -16,14 +16,38 @@ const TYPE_COLORS = {
   Steel: '#8da6b6',
 };
 const ITEM_ICON_OVERRIDES = {
+  berry: '0',
+  berserkgene: '0',
   blackglasses: 'blackglasses',
+  bitterberry: '0',
   brightpowder: 'brightpowder',
+  burntberry: '0',
+  deepseascale: 'deepseascale',
+  deepseatooth: 'deepseatooth',
+  goldberry: '0',
+  iceberry: '0',
   mail: '0',
+  miracleberry: '0',
+  mintberry: '0',
+  mysteryberry: '0',
   nevermeltice: 'nevermeltice',
+  pinkbow: '0',
+  polkadotbow: '0',
+  przcureberry: '0',
+  psncureberry: '0',
   silverpowder: 'silverpowder',
   thunderstone: 'thunderstone',
   twistedspoon: 'twistedspoon',
 };
+const BATTLE_BACKGROUNDS = [
+  'bg-aquacordetown.jpg', 'bg-aquacordetown.png', 'bg-beach.jpg', 'bg-city.jpg',
+  'bg-dampcave.jpg', 'bg-darkbeach.jpg', 'bg-darkcity.jpg', 'bg-darkmeadow.jpg',
+  'bg-deepsea.jpg', 'bg-desert.jpg', 'bg-earthycave.jpg', 'bg-elite4drake.jpg',
+  'bg-elite4drake.png', 'bg-forest.jpg', 'bg-icecave.jpg', 'bg-leaderwallace.jpg',
+  'bg-leaderwallace.png', 'bg-library.jpg', 'bg-library.png', 'bg-meadow.jpg',
+  'bg-orasdesert.jpg', 'bg-orassea.jpg', 'bg-orassea.png', 'bg-skypillar.jpg',
+];
+let lastBattleBackground = '';
 const BATTLE_THEMES = [
   'bw2-homika-dogars.ogg', 'bw2-kanto-gym-leader.ogg', 'bw2-rival.ogg',
   'bw-rival.ogg', 'bw-subway-trainer.ogg', 'bw-trainer.ogg',
@@ -161,7 +185,6 @@ const state = {
   battleMusic: null,
   busy: false,
   cryWarningShown: false,
-  criesByPokemon: new Map(),
 };
 
 const $ = selector => document.querySelector(selector);
@@ -1377,6 +1400,13 @@ function renderBattleTypes(pokemon, prefix) {
   const container = $(`#${prefix}-types`);
   const types = Array.isArray(pokemon?.types) ? pokemon.types : [];
   container.replaceChildren(...types.map(makeTypeChip));
+}
+
+function setRandomBattleBackground() {
+  const choices = BATTLE_BACKGROUNDS.filter(background => background !== lastBattleBackground);
+  const background = choices[Math.floor(Math.random() * choices.length)];
+  $('#arena').style.setProperty('--arena-background', `url("/backgrounds/${background}")`);
+  lastBattleBackground = background;
 }
 
 function resetBattleSpriteMotion(sprite) {
@@ -3087,7 +3117,7 @@ function createCategoryIcon(category) {
   const icon = document.createElement('span');
   icon.className = `move-category-icon category-${label.toLowerCase()}`;
   const image = document.createElement('img');
-  image.src = `https://play.pokemonshowdown.com/sprites/categories/${label}.png`;
+  image.src = `/categories/${label}.png`;
   image.alt = '';
   image.setAttribute('aria-hidden', 'true');
   image.onerror = () => { image.hidden = true; };
@@ -3220,6 +3250,7 @@ async function renderBattle(battle, initial = false) {
   ].filter(([, transition]) => transition);
   if (initial) {
     revealedOpponentAbilities.clear();
+    setRandomBattleBackground();
     document.body.classList.add('battle-view-active');
     state.hpByActive = new Map();
     state.battle = battle;

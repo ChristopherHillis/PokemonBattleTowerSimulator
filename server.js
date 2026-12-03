@@ -19,12 +19,6 @@ const teamValidator = new TeamValidator('gen3customgame@@@Obtainable Moves');
 const smogonSets = JSON.parse(readFileSync(path.join(root, 'DBs', 'gen3.json'), 'utf8'));
 const smogonSetsBySpecies = new Map(Object.entries(smogonSets)
   .map(([name, sets]) => [Dex.toID(name), sets]));
-const pokeapiIndex = JSON.parse(readFileSync(path.join(root, 'DBs', 'pokeapi.co.json'), 'utf8'));
-const pokeapiPokemonUrls = new Map((pokeapiIndex.results || []).flatMap(pokemon => {
-  const url = new URL(pokemon.url);
-  const match = url.pathname.match(/^\/api\/v2\/pokemon\/(\d+)\/$/);
-  return match ? [[Number(match[1]), pokemon.url]] : [];
-}));
 const randomBattleSets = JSON.parse(readFileSync(
   path.join(root, 'node_modules', 'pokemon-showdown', 'data', 'random-battles', 'gen3', 'sets.json'),
   'utf8',
@@ -39,7 +33,6 @@ const trainerNames = [
 const learnsetCache = new Map();
 const speciesByMoveCache = new Map();
 const usableSmogonSetsCache = new Map();
-const pokemonCriesCache = new Map();
 const MAX_BODY_BYTES = 100_000;
 
 const speciesList = dex.species.all()
@@ -1122,65 +1115,6 @@ async function handleApi(request, response, url) {
     return;
   }
 
-  if (request.method === 'GET' && url.pathname === '/api/cries') {
-    const pokemonNumber = Number(url.searchParams.get('pokemon'));
-    if (!Number.isInteger(pokemonNumber) || pokemonNumber < 1 || pokemonNumber > 386) {
-      sendJson(response, 404, { error: 'No PokéAPI record exists for this Pokémon.' });
-      return;
-    }
-    const pokemonUrl = pokeapiPokemonUrls.get(pokemonNumber) ||
-      `https://pokeapi.co/api/v2/pokemon/${pokemonNumber}/`;
-
-    if (!pokemonCriesCache.has(pokemonNumber)) {
-      const cryPromise = (async () => {
-        let detailResponse;
-        try {
-          detailResponse = await fetch(pokemonUrl, {
-            headers: { Accept: 'application/json' },
-            redirect: 'error',
-            signal: AbortSignal.timeout(8_000),
-          });
-        } catch {
-          const error = new Error('PokéAPI could not be reached to load this Pokémon’s cry.');
-          error.status = 502;
-          throw error;
-        }
-        if (!detailResponse.ok) {
-          const error = new Error(`PokéAPI returned ${detailResponse.status} for this Pokémon.`);
-          error.status = 502;
-          throw error;
-        }
-
-        const detail = await detailResponse.json();
-        const cries = {};
-        for (const variant of ['latest', 'legacy']) {
-          const source = detail.cries?.[variant];
-          if (!source) continue;
-          const audioUrl = new URL(source);
-          if (
-            audioUrl.protocol !== 'https:' ||
-            audioUrl.hostname !== 'raw.githubusercontent.com' ||
-            !/^\/PokeAPI\/cries\/[^/]+\/cries\/pokemon\/(?:latest|legacy)\/\d+\.ogg$/.test(audioUrl.pathname)
-          ) {
-            throw new Error(`PokéAPI returned an unsupported ${variant} cry URL.`);
-          }
-          cries[variant] = audioUrl.href;
-        }
-        return cries;
-      })();
-      pokemonCriesCache.set(pokemonNumber, cryPromise);
-    }
-
-    try {
-      const cries = await pokemonCriesCache.get(pokemonNumber);
-      sendJson(response, 200, { cries });
-    } catch (error) {
-      pokemonCriesCache.delete(pokemonNumber);
-      sendJson(response, error.status || 502, { error: error.message || 'PokéAPI returned invalid cry data.' });
-    }
-    return;
-  }
-
   if (request.method === 'GET' && url.pathname === '/api/learnset') {
     const speciesId = Dex.toID(url.searchParams.get('species') || '');
     const requestedLevel = Number(url.searchParams.get('level'));
@@ -1300,6 +1234,7 @@ const contentTypes = {
   '.gif': 'image/gif',
   '.mp4': 'video/mp4',
   '.webm': 'video/webm',
+  '.ttf': 'font/ttf',
   '.md': 'text/markdown; charset=utf-8',
 };
 

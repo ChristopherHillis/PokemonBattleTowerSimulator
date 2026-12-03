@@ -6,7 +6,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#111a24">
   <title>Battle Tower — Hoenn '03</title>
-  <link rel="preconnect" href="https://raw.githubusercontent.com">
   <link rel="stylesheet" href="/styles.css?v=0.5.1">
 </head>
 
@@ -228,10 +227,10 @@
             <div class="battle-side opponent-side">
               <div id="opponent-hazards" class="hazard-visual" aria-label="Opponent-side hazards"></div>
               <div class="battle-mon-info">
-                <div class="battle-name-row"><b id="opponent-active-name">—</b><span
+                <div class="battle-name-row"><b id="opponent-active-name">—</b><span id="opponent-types"
+                    class="battle-types" aria-label="Opponent's current types"></span><span
                     class="battle-name-separator">|</span><span id="opponent-status" class="battle-status">—</span><span
                     id="opponent-level" class="battle-level">Lv.50</span></div>
-                <div id="opponent-types" class="battle-types" aria-label="Opponent's current types"></div>
                 <div class="battle-health-row">
                   <div class="health-track"><span id="opponent-health" class="health-fill"></span></div><span
                     id="opponent-hp" class="battle-hp-percent">100%</span>
@@ -241,15 +240,14 @@
               <img id="opponent-sprite" class="battle-sprite foe-sprite" alt="">
               <div id="opponent-shadow" class="sprite-shadow"></div>
             </div>
-            <div class="arena-divider"><span>VS</span></div>
             <div class="battle-side player-side">
               <div class="player-platform"></div>
               <div id="player-hazards" class="hazard-visual" aria-label="Your-side hazards"></div>
               <div class="battle-mon-info">
-                <div class="battle-name-row"><b id="player-active-name">—</b><span
+                <div class="battle-name-row"><b id="player-active-name">—</b><span id="player-types"
+                    class="battle-types" aria-label="Your current types"></span><span
                     class="battle-name-separator">|</span><span id="player-status" class="battle-status">—</span><span
                     id="player-level" class="battle-level">Lv.50</span></div>
-                <div id="player-types" class="battle-types" aria-label="Your current types"></div>
                 <div class="battle-health-row">
                   <div class="health-track"><span id="player-health" class="health-fill"></span></div><span
                     id="player-hp" class="battle-hp-percent">100%</span>

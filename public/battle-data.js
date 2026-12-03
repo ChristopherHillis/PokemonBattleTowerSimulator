@@ -159,21 +159,20 @@ export const moveDisplayName = move => {
 };
 
 // ---- Forme sprites -------------------------------------------------------------------
-// Showdown names forme sprites with a hyphen (castform-rainy.gif); the joined id is the fallback.
+// The local Gen 5 animation bundle includes only the base Castform and Deoxys sprites.
 export const SPRITE_FORME_BASES = {
     castformsunny: 'castform', castformrainy: 'castform', castformsnowy: 'castform',
     deoxysattack: 'deoxys', deoxysdefense: 'deoxys', deoxysspeed: 'deoxys',
 };
 export function spriteFileId(speciesId) {
-    const base = SPRITE_FORME_BASES[speciesId];
-    return base ? `${base}-${speciesId.slice(base.length)}` : speciesId;
+    return SPRITE_FORME_BASES[speciesId] || speciesId;
 }
-// Every sprite URL to try, best first: [shiny forme, shiny base, forme, base]. isBack picks the back sprites.
+// Every sprite URL to try, best first: [shiny form, shiny base, form, base]. isBack picks the back sprites.
 export function spriteSources(species, { shiny = false, isBack = false } = {}) {
     const speciesId = toId(species);
     const folder = isBack ? 'gen5ani-back' : 'gen5ani';
     const base = SPRITE_FORME_BASES[speciesId];
-    const ids = [spriteFileId(speciesId), ...(base ? [base] : [])];
+    const ids = [...new Set([spriteFileId(speciesId), ...(base ? [base] : [])])];
     // A shiny keeps its colours as long as possible: shiny forme, shiny base, then the plain ones.
     return [
         ...(shiny ? ids.map(id => `/sprites/gen5/${folder}-shiny/${id}.gif`) : []),
