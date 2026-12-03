@@ -812,9 +812,9 @@ function availableActions(side) {
 
 function battleState(entry) {
   const { battle } = entry;
-  for (const [index, pokemon] of battle.p2.pokemon.entries()) {
+  for (const pokemon of battle.p2.pokemon) {
     if (pokemon.isActive || pokemon.fainted || pokemon.hp < pokemon.maxhp || pokemon.status) {
-      entry.revealedOpponentSlots.add(index);
+      entry.revealedOpponentPokemon.add(pokemon);
     }
   }
   return {
@@ -838,7 +838,7 @@ function battleState(entry) {
       team: battle.p2.pokemon.map((pokemon, index) => pokemonSummary(pokemon, {
         revealMoves: 'used',
         slot: index,
-        hidden: !entry.revealedOpponentSlots.has(index),
+        hidden: !entry.revealedOpponentPokemon.has(pokemon),
       })),
     },
   };
@@ -1286,7 +1286,7 @@ async function handleApi(request, response, url) {
       battle,
       facility,
       lastLogPosition: 0,
-      revealedOpponentSlots: new Set(),
+      revealedOpponentPokemon: new Set(),
       lastStrategicSwitchTurn: null,
     };
     battles.set(id, entry);

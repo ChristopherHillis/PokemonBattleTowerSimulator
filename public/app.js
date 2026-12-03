@@ -15,6 +15,13 @@ const TYPE_COLORS = {
   Rock: '#b9a265', Ghost: '#8879c5', Dragon: '#7965dc', Dark: '#8e8179',
   Steel: '#8da6b6',
 };
+const BATTLE_TYPE_COLORS = {
+  Normal: '#e1ddc2', Fire: '#ffac7b', Water: '#91caff', Electric: '#ffeb75',
+  Grass: '#b5ef98', Ice: '#a9f3f5', Fighting: '#ffa092', Poison: '#e3a2f5',
+  Ground: '#f3cd86', Flying: '#c0caff', Psychic: '#ffa6cf', Bug: '#e1f283',
+  Rock: '#e4ce8d', Ghost: '#c1afff', Dragon: '#b7a5ff', Dark: '#d1c5b9',
+  Steel: '#c2d9e8',
+};
 const ITEM_ICON_OVERRIDES = {
   berry: '0',
   berserkgene: '0',
@@ -680,12 +687,13 @@ function renderSpeciesOptions() {
   $('#species-results-note').textContent = `${speciesOptions.length} Pokémon · sorted by ${sortStat === 'name' ? 'name' : STATS.find(([stat]) => stat === sortStat)?.[1]} ${direction === 1 ? 'ascending' : 'descending'}`;
 }
 
-function makeTypeChip(type) {
+function makeTypeChip(type, { battle = false } = {}) {
   const chip = document.createElement('span');
-  chip.className = 'type-chip';
+  chip.className = `type-chip${battle ? ' battle-type-chip' : ''}`;
   chip.textContent = type.toUpperCase();
-  chip.style.borderColor = `${TYPE_COLORS[type] || '#87949b'}80`;
-  chip.style.color = TYPE_COLORS[type] || '#c3ceca';
+  const color = (battle ? BATTLE_TYPE_COLORS[type] : TYPE_COLORS[type]) || '#d6e0e5';
+  chip.style.borderColor = `${color}b3`;
+  chip.style.color = color;
   return chip;
 }
 
@@ -1399,7 +1407,7 @@ function renderSide(side, pokemon, prefix) {
 function renderBattleTypes(pokemon, prefix) {
   const container = $(`#${prefix}-types`);
   const types = Array.isArray(pokemon?.types) ? pokemon.types : [];
-  container.replaceChildren(...types.map(makeTypeChip));
+  container.replaceChildren(...types.map(type => makeTypeChip(type, { battle: true })));
 }
 
 function setRandomBattleBackground() {

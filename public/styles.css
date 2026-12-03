@@ -391,6 +391,7 @@ h1 em { color: var(--acid); font-weight: 500; font-style: normal; }
 .battle-name-row { display: flex; justify-content: flex-start; align-items: baseline; gap: 6px; min-width: 0; margin-bottom: 0; }
 .battle-types { display: flex; flex: 0 0 auto; align-items: center; gap: 3px; min-width: 0; overflow: hidden; }
 .battle-types .type-chip { padding: 1px 3px; font-size: 6px; letter-spacing: .03em; }
+.battle-types .battle-type-chip { padding: 2px 4px; border-width: 1px; background: rgba(8,14,18,.88); font: 800 8px/1 var(--mono); letter-spacing: .04em; text-shadow: 0 1px 2px #000; }
 .battle-name-row b { min-width: 0; overflow: hidden; color: #eff3ea; font: 600 12px var(--display); text-overflow: ellipsis; white-space: nowrap; }
 .battle-name-separator { color: #71817e; font: 8px var(--mono); }
 .battle-status { overflow: hidden; color: #9aa8a6; font: 700 7px/1 var(--mono); text-overflow: ellipsis; white-space: nowrap; }
