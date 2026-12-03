@@ -1,0 +1,1848 @@
+{
+  "Pidgeot": {
+    "All-out Attacker": {
+      "moves": [
+        "Double-Edge",
+        "Quick Attack",
+        [
+          "Aerial Ace",
+          "Hidden Power Flying"
+        ],
+        [
+          "Hidden Power Ground",
+          "Return",
+          "Toxic",
+          "Facade"
+        ]
+      ],
+      "item": [
+        "Choice Band",
+        "Silk Scarf"
+      ],
+      "nature": [
+        "Jolly",
+        "Adamant"
+      ],
+      "evs": {
+        "atk": 252,
+        "def": 4,
+        "spe": 252
+      }
+    }
+  },
+  "Pikachu": {
+    "Special Wallbreaker": {
+      "moves": [
+        "Volt Tackle",
+        [
+          "Hidden Power Ice",
+          "Hidden Power Grass"
+        ],
+        "Substitute",
+        [
+          "Toxic",
+          "Thunder Wave",
+          "Encore"
+        ]
+      ],
+      "item": "Light Ball",
+      "nature": "Timid",
+      "evs": {
+        "def": 4,
+        "spa": 252,
+        "spe": 252
+      }
+    }
+  },
+  "Raichu": {
+    "Substitute": {
+      "moves": [
+        "Thunderbolt",
+        "Substitute",
+        [
+          "Hidden Power Ice",
+          "Hidden Power Grass",
+          "Toxic"
+        ],
+        [
+          "Toxic",
+          "Surf",
+          "Encore",
+          "Protect"
+        ]
+      ],
+      "item": [
+        "Leftovers",
+        "Petaya Berry"
+      ],
+      "nature": "Timid",
+      "evs": {
+        "spa": 252,
+        "spd": 4,
+        "spe": 252
+      }
+    },
+    "Offensive Utility": {
+      "moves": [
+        "Thunderbolt",
+        [
+          "Hidden Power Ice",
+          "Hidden Power Grass"
+        ],
+        [
+          "Surf",
+          "Encore"
+        ],
+        [
+          "Thunder Wave",
+          "Toxic",
+          "Encore"
+        ]
+      ],
+      "item": [
+        "Leftovers",
+        "Lum Berry"
+      ],
+      "nature": "Timid",
+      "evs": {
+        "spa": 252,
+        "spd": 4,
+        "spe": 252
+      }
+    },
+    "Wish": {
+      "moves": [
+        "Thunderbolt",
+        "Wish",
+        "Protect",
+        [
+          "Encore",
+          "Toxic",
+          "Thunder Wave",
+          "Seismic Toss"
+        ]
+      ],
+      "item": "Leftovers",
+      "nature": [
+        "Calm",
+        "Timid"
+      ],
+      "evs": [
+        {
+          "hp": 252,
+          "spd": 240,
+          "spe": 16
+        },
+        {
+          "hp": 252,
+          "spa": 4,
+          "spe": 252
+        }
+      ]
+    }
+  },
+  "Clefable": {
+    "Support": {
+      "moves": [
+        "Seismic Toss",
+        "Soft-Boiled",
+        [
+          "Thunder Wave",
+          "Toxic",
+          "Wish"
+        ],
+        [
+          "Encore",
+          "Wish",
+          "Hidden Power Grass",
+          "Counter"
+        ]
+      ],
+      "item": "Leftovers",
+      "nature": [
+        "Bold",
+        "Calm"
+      ],
+      "evs": [
+        {
+          "hp": 252,
+          "def": 200,
+          "spd": 56
+        },
+        {
+          "hp": 252,
+          "def": 4,
+          "spd": 252
+        }
+      ]
+    }
+  },
+  "Poliwrath": {
+    "Offensive Bulk Up": {
+      "moves": [
+        "Bulk Up",
+        "Brick Break",
+        [
+          "Hidden Power Ghost",
+          "Hidden Power Rock",
+          "Hidden Power Flying"
+        ],
+        [
+          "Earthquake",
+          "Substitute"
+        ]
+      ],
+      "ability": [
+        "Damp",
+        "Water Absorb"
+      ],
+      "item": [
+        "Leftovers",
+        "Lum Berry"
+      ],
+      "nature": "Adamant",
+      "evs": {
+        "hp": 252,
+        "atk": 160,
+        "spe": 96
+      }
+    },
+    "Bulk Up + Rest": {
+      "moves": [
+        "Bulk Up",
+        "Brick Break",
+        "Hidden Power Ghost",
+        "Rest"
+      ],
+      "ability": "Damp",
+      "item": [
+        "Leftovers",
+        "Chesto Berry"
+      ],
+      "nature": "Careful",
+      "evs": {
+        "hp": 252,
+        "def": 88,
+        "spd": 168
+      }
+    },
+    "Belly Drum": {
+      "moves": [
+        "Belly Drum",
+        "Substitute",
+        "Brick Break",
+        [
+          "Hidden Power Flying",
+          "Hidden Power Rock"
+        ]
+      ],
+      "ability": [
+        "Damp",
+        "Water Absorb"
+      ],
+      "item": "Salac Berry",
+      "nature": "Adamant",
+      "ivs": {
+        "spa": 30,
+        "spd": 30,
+        "spe": 30
+      },
+      "evs": {
+        "hp": 28,
+        "atk": 252,
+        "def": 20,
+        "spe": 208
+      }
+    },
+    "Special Attacker": {
+      "moves": [
+        [
+          "Surf",
+          "Hydro Pump"
+        ],
+        "Ice Beam",
+        "Hidden Power Electric",
+        [
+          "Toxic",
+          "Counter",
+          "Psychic",
+          "Focus Punch"
+        ]
+      ],
+      "ability": [
+        "Damp",
+        "Water Absorb"
+      ],
+      "item": "Leftovers",
+      "nature": "Modest",
+      "evs": {
+        "hp": 160,
+        "spa": 252,
+        "spe": 96
+      }
+    },
+    "Defensive": {
+      "moves": [
+        "Surf",
+        "Seismic Toss",
+        "Rest",
+        [
+          "Sleep Talk",
+          "Toxic"
+        ]
+      ],
+      "ability": "Damp",
+      "item": "Leftovers",
+      "nature": "Bold",
+      "evs": {
+        "hp": 252,
+        "def": 252,
+        "spd": 4
+      }
+    }
+  },
+  "Victreebel": {
+    "Defensive": {
+      "moves": [
+        "Sludge Bomb",
+        [
+          "Hidden Power Ground",
+          "Hidden Power Grass"
+        ],
+        [
+          "Stun Spore",
+          "Sleep Powder",
+          "Swords Dance",
+          "Encore"
+        ],
+        "Synthesis"
+      ],
+      "item": "Leftovers",
+      "nature": "Impish",
+      "evs": {
+        "hp": 252,
+        "def": 176,
+        "spd": 60,
+        "spe": 20
+      }
+    },
+    "Swords Dance": {
+      "moves": [
+        "Swords Dance",
+        "Sludge Bomb",
+        "Hidden Power Ground",
+        [
+          "Sleep Powder",
+          "Encore",
+          "Substitute"
+        ]
+      ],
+      "item": [
+        "Lum Berry",
+        "Leftovers",
+        "Salac Berry"
+      ],
+      "nature": [
+        "Adamant",
+        "Jolly"
+      ],
+      "evs": {
+        "atk": 252,
+        "spd": 40,
+        "spe": 216
+      }
+    },
+    "Special Sunny Day": {
+      "moves": [
+        "Sunny Day",
+        "Solar Beam",
+        "Hidden Power Fire",
+        [
+          "Sleep Powder",
+          "Encore",
+          "Synthesis"
+        ]
+      ],
+      "item": "Lum Berry",
+      "nature": [
+        "Modest",
+        "Timid"
+      ],
+      "evs": {
+        "spa": 252,
+        "spd": 36,
+        "spe": 220
+      }
+    },
+    "Mixed Sunny Day": {
+      "moves": [
+        "Sunny Day",
+        "Solar Beam",
+        "Hidden Power Ground",
+        "Sludge Bomb"
+      ],
+      "item": "Soft Sand",
+      "nature": "Naughty",
+      "evs": {
+        "atk": 252,
+        "spa": 4,
+        "spe": 252
+      }
+    },
+    "Choice Band": {
+      "moves": [
+        "Sludge Bomb",
+        "Hidden Power Ground",
+        "Double-Edge",
+        "Body Slam"
+      ],
+      "item": "Choice Band",
+      "nature": [
+        "Adamant",
+        "Jolly"
+      ],
+      "evs": {
+        "atk": 252,
+        "def": 4,
+        "spe": 252
+      }
+    }
+  },
+  "Mr. Mime": {
+    "Offensive Utility": {
+      "moves": [
+        "Psychic",
+        "Thunderbolt",
+        [
+          "Fire Punch",
+          "Taunt"
+        ],
+        [
+          "Thunder Wave",
+          "Encore",
+          "Toxic"
+        ]
+      ],
+      "item": "Lum Berry",
+      "nature": "Timid",
+      "evs": {
+        "spa": 252,
+        "spd": 4,
+        "spe": 252
+      }
+    },
+    "Calm Mind": {
+      "moves": [
+        "Calm Mind",
+        "Psychic",
+        [
+          "Thunderbolt",
+          "Fire Punch",
+          "Ice Punch"
+        ],
+        [
+          "Fire Punch",
+          "Substitute",
+          "Encore"
+        ]
+      ],
+      "item": [
+        "Lum Berry",
+        "Leftovers",
+        "Salac Berry"
+      ],
+      "nature": "Timid",
+      "evs": {
+        "spa": 252,
+        "spd": 4,
+        "spe": 252
+      }
+    }
+  },
+  "Meganium": {
+    "Swords Dance": {
+      "moves": [
+        "Swords Dance",
+        "Earthquake",
+        [
+          "Hidden Power Flying",
+          "Hidden Power Rock"
+        ],
+        [
+          "Synthesis",
+          "Substitute",
+          "Ancient Power"
+        ]
+      ],
+      "item": [
+        "Leftovers",
+        "Lum Berry",
+        "Salac Berry"
+      ],
+      "nature": "Adamant",
+      "ivs": {
+        "spa": 30,
+        "spd": 30,
+        "spe": 30
+      },
+      "evs": [
+        {
+          "hp": 76,
+          "atk": 252,
+          "spe": 180
+        },
+        {
+          "hp": 252,
+          "atk": 76,
+          "spe": 180
+        }
+      ]
+    },
+    "Defensive": {
+      "moves": [
+        "Leech Seed",
+        "Razor Leaf",
+        [
+          "Body Slam",
+          "Hidden Power Fire",
+          "Counter"
+        ],
+        "Synthesis"
+      ],
+      "item": "Leftovers",
+      "nature": "Bold",
+      "evs": {
+        "hp": 252,
+        "def": 252,
+        "spd": 4
+      }
+    }
+  },
+  "Azumarill": {
+    "Choice Band": {
+      "moves": [
+        "Double-Edge",
+        "Brick Break",
+        "Hidden Power Ghost",
+        [
+          "Return",
+          "Focus Punch",
+          "Body Slam",
+          "Iron Tail"
+        ]
+      ],
+      "ability": "Huge Power",
+      "item": "Choice Band",
+      "nature": "Adamant",
+      "evs": {
+        "hp": 172,
+        "atk": 252,
+        "spe": 84
+      }
+    },
+    "Bulky Utility": {
+      "moves": [
+        "Return",
+        [
+          "Brick Break",
+          "Focus Punch"
+        ],
+        [
+          "Hidden Power Ghost",
+          "Protect"
+        ],
+        [
+          "Refresh",
+          "Toxic"
+        ]
+      ],
+      "ability": "Huge Power",
+      "item": "Leftovers",
+      "nature": "Careful",
+      "evs": {
+        "hp": 176,
+        "atk": 192,
+        "def": 80,
+        "spd": 60
+      }
+    }
+  },
+  "Hitmonchan": {
+    "All-out Attacker": {
+      "moves": [
+        "Sky Uppercut",
+        "Mach Punch",
+        [
+          "Hidden Power Ghost",
+          "Hidden Power Flying",
+          "Rock Slide"
+        ],
+        [
+          "Rock Slide",
+          "Earthquake",
+          "Bulk Up"
+        ]
+      ],
+      "item": [
+        "Leftovers",
+        "Choice Band"
+      ],
+      "nature": "Adamant",
+      "evs": {
+        "hp": 88,
+        "atk": 252,
+        "spe": 168
+      }
+    }
+  },
+  "Exploud": {
+    "Lead": {
+      "moves": [
+        "Double-Edge",
+        [
+          "Fire Blast",
+          "Earthquake"
+        ],
+        "Counter",
+        [
+          "Protect",
+          "Shadow Ball",
+          "Hidden Power Grass",
+          "Toxic"
+        ]
+      ],
+      "item": "Leftovers",
+      "nature": [
+        "Brave",
+        "Adamant"
+      ],
+      "evs": {
+        "hp": 28,
+        "atk": 204,
+        "def": 92,
+        "spd": 172,
+        "spe": 12
+      }
+    }
+  },
+  "Mantine": {
+    "Rain Dance Sweeper": {
+      "moves": [
+        "Rain Dance",
+        [
+          "Hydro Pump",
+          "Surf"
+        ],
+        "Ice Beam",
+        "Hidden Power Electric"
+      ],
+      "item": [
+        "Lum Berry",
+        "Mystic Water"
+      ],
+      "nature": [
+        "Modest",
+        "Timid"
+      ],
+      "evs": {
+        "spa": 252,
+        "spd": 4,
+        "spe": 252
+      }
+    },
+    "Defensive": {
+      "moves": [
+        "Surf",
+        "Toxic",
+        [
+          "Rest",
+          "Protect"
+        ],
+        [
+          "Haze",
+          "Sleep Talk",
+          "Hidden Power Psychic"
+        ]
+      ],
+      "ability": "Water Absorb",
+      "item": "Leftovers",
+      "nature": "Bold",
+      "evs": {
+        "hp": 252,
+        "def": 252,
+        "spd": 4
+      }
+    }
+  },
+  "Torkoal": {
+    "Tank": {
+      "moves": [
+        [
+          "Flamethrower",
+          "Fire Blast"
+        ],
+        [
+          "Explosion",
+          "Protect"
+        ],
+        "Toxic",
+        [
+          "Hidden Power Grass",
+          "Rock Slide"
+        ]
+      ],
+      "item": "Leftovers",
+      "nature": "Relaxed",
+      "evs": {
+        "hp": 252,
+        "def": 32,
+        "spa": 148,
+        "spd": 76
+      }
+    }
+  },
+  "Chimecho": {
+    "Support": {
+      "moves": [
+        "Psychic",
+        "Heal Bell",
+        [
+          "Calm Mind",
+          "Toxic",
+          "Reflect"
+        ],
+        [
+          "Hidden Power Fire",
+          "Icy Wind"
+        ]
+      ],
+      "item": "Leftovers",
+      "nature": "Bold",
+      "evs": {
+        "hp": 252,
+        "def": 188,
+        "spd": 20,
+        "spe": 48
+      }
+    }
+  },
+  "Shiftry": {
+    "Sunny Day": {
+      "moves": [
+        "Sunny Day",
+        "Solar Beam",
+        "Hidden Power Fire",
+        [
+          "Explosion",
+          "Extrasensory"
+        ]
+      ],
+      "item": [
+        "Lum Berry",
+        "Leftovers"
+      ],
+      "nature": [
+        "Mild",
+        "Modest"
+      ],
+      "evs": {
+        "spa": 248,
+        "spd": 32,
+        "spe": 228
+      }
+    },
+    "Swords Dance": {
+      "moves": [
+        "Swords Dance",
+        "Brick Break",
+        "Shadow Ball",
+        [
+          "Double-Edge",
+          "Explosion",
+          "Hidden Power Flying"
+        ]
+      ],
+      "item": [
+        "Lum Berry",
+        "Silk Scarf"
+      ],
+      "nature": [
+        "Adamant",
+        "Jolly"
+      ],
+      "evs": {
+        "atk": 252,
+        "spd": 32,
+        "spe": 224
+      }
+    }
+  },
+  "Ninetales": {
+    "Lead": {
+      "moves": [
+        "Fire Blast",
+        "Hidden Power Water",
+        "Will-O-Wisp",
+        [
+          "Grudge",
+          "Overheat"
+        ]
+      ],
+      "item": [
+        "Lum Berry",
+        "Charcoal"
+      ],
+      "nature": "Timid",
+      "evs": {
+        "spa": 252,
+        "spd": 4,
+        "spe": 252
+      }
+    }
+  },
+  "Golbat": {
+    "Choice Band": {
+      "moves": [
+        "Sludge Bomb",
+        "Aerial Ace",
+        "Hidden Power Ground",
+        [
+          "Quick Attack",
+          "Giga Drain"
+        ]
+      ],
+      "item": "Choice Band",
+      "nature": "Jolly",
+      "evs": {
+        "atk": 252,
+        "def": 4,
+        "spe": 252
+      }
+    }
+  },
+  "Persian": {
+    "Choice Band": {
+      "moves": [
+        "Double-Edge",
+        "Hidden Power Ground",
+        "Shadow Ball",
+        [
+          "Return",
+          "Fake Out",
+          "Hyper Beam"
+        ]
+      ],
+      "item": "Choice Band",
+      "nature": "Jolly",
+      "evs": {
+        "hp": 68,
+        "atk": 252,
+        "spe": 188
+      }
+    }
+  },
+  "Primeape": {
+    "All-Out Attacker": {
+      "moves": [
+        "Cross Chop",
+        [
+          "Hidden Power Ghost",
+          "Hidden Power Flying"
+        ],
+        "Rock Slide",
+        [
+          "Earthquake",
+          "Toxic"
+        ]
+      ],
+      "item": [
+        "Choice Band",
+        "Lum Berry"
+      ],
+      "nature": "Jolly",
+      "evs": {
+        "atk": 252,
+        "def": 4,
+        "spe": 252
+      }
+    },
+    "Bulk Up": {
+      "moves": [
+        "Bulk Up",
+        "Cross Chop",
+        [
+          "Hidden Power Ghost",
+          "Hidden Power Flying"
+        ],
+        [
+          "Earthquake",
+          "Rock Slide",
+          "Substitute"
+        ]
+      ],
+      "item": [
+        "Lum Berry",
+        "Leftovers",
+        "Salac Berry"
+      ],
+      "nature": "Jolly",
+      "evs": {
+        "atk": 252,
+        "def": 4,
+        "spe": 252
+      }
+    }
+  },
+  "Rapidash": {
+    "Mixed Attacker": {
+      "moves": [
+        "Double-Edge",
+        [
+          "Overheat",
+          "Fire Blast"
+        ],
+        [
+          "Hidden Power Ground",
+          "Hidden Power Grass"
+        ],
+        "Quick Attack"
+      ],
+      "ability": "Flash Fire",
+      "item": [
+        "Silk Scarf",
+        "Choice Band"
+      ],
+      "nature": "Naive",
+      "evs": {
+        "atk": 252,
+        "spa": 4,
+        "spe": 252
+      }
+    },
+    "Sunny Day": {
+      "moves": [
+        "Sunny Day",
+        "Fire Blast",
+        "Solar Beam",
+        [
+          "Hidden Power Ground",
+          "Hidden Power Electric"
+        ]
+      ],
+      "ability": "Flash Fire",
+      "item": [
+        "Lum Berry",
+        "Charcoal"
+      ],
+      "nature": [
+        "Naive",
+        "Timid"
+      ],
+      "evs": {
+        "atk": 4,
+        "spa": 252,
+        "spe": 252
+      }
+    },
+    "SubToxic": {
+      "moves": [
+        [
+          "Flamethrower",
+          "Fire Blast"
+        ],
+        "Substitute",
+        "Toxic",
+        [
+          "Protect",
+          "Hidden Power Electric",
+          "Hidden Power Grass"
+        ]
+      ],
+      "ability": "Flash Fire",
+      "item": "Leftovers",
+      "nature": "Timid",
+      "evs": {
+        "hp": 8,
+        "spa": 248,
+        "spe": 252
+      }
+    }
+  },
+  "Haunter": {
+    "Offensive Utility": {
+      "moves": [
+        "Thunderbolt",
+        [
+          "Psychic",
+          "Hidden Power Fire"
+        ],
+        "Will-O-Wisp",
+        "Taunt"
+      ],
+      "item": [
+        "Leftovers",
+        "Lum Berry"
+      ],
+      "nature": "Timid",
+      "evs": {
+        "hp": 160,
+        "def": 92,
+        "spa": 32,
+        "spe": 224
+      }
+    },
+    "Pinch Berry": {
+      "moves": [
+        "Thunderbolt",
+        "Psychic",
+        [
+          "Explosion",
+          "Destiny Bond",
+          "Hidden Power Fire"
+        ],
+        [
+          "Endure",
+          "Substitute"
+        ]
+      ],
+      "item": [
+        "Salac Berry",
+        "Petaya Berry"
+      ],
+      "nature": [
+        "Hasty",
+        "Timid"
+      ],
+      "evs": {
+        "hp": 4,
+        "spa": 252,
+        "spe": 252
+      }
+    }
+  },
+  "Magmar": {
+    "Special Wallbreaker": {
+      "moves": [
+        "Fire Blast",
+        "Thunder Punch",
+        "Hidden Power Water",
+        [
+          "Substitute",
+          "Toxic"
+        ]
+      ],
+      "item": [
+        "Petaya Berry",
+        "Charcoal"
+      ],
+      "nature": "Timid",
+      "evs": {
+        "spa": 252,
+        "spd": 4,
+        "spe": 252
+      }
+    }
+  },
+  "Kabutops": {
+    "Swords Dance": {
+      "moves": [
+        "Swords Dance",
+        "Rock Slide",
+        [
+          "Hidden Power Ground",
+          "Hidden Power Flying"
+        ],
+        [
+          "Substitute",
+          "Mud Shot",
+          "Endure"
+        ]
+      ],
+      "item": [
+        "Leftovers",
+        "Lum Berry",
+        "Salac Berry"
+      ],
+      "nature": [
+        "Jolly",
+        "Adamant"
+      ],
+      "evs": {
+        "atk": 252,
+        "def": 4,
+        "spe": 252
+      }
+    },
+    "Choice Band": {
+      "moves": [
+        "Rock Slide",
+        [
+          "Hidden Power Ground",
+          "Hidden Power Flying"
+        ],
+        [
+          "Double-Edge",
+          "Mud Shot"
+        ],
+        [
+          "Rapid Spin",
+          "Knock Off",
+          "Giga Drain"
+        ]
+      ],
+      "item": "Choice Band",
+      "nature": [
+        "Jolly",
+        "Adamant"
+      ],
+      "evs": {
+        "atk": 252,
+        "def": 4,
+        "spe": 252
+      }
+    }
+  },
+  "Xatu": {
+    "Support": {
+      "moves": [
+        [
+          "Psychic",
+          "Night Shade"
+        ],
+        [
+          "Thunder Wave",
+          "Toxic"
+        ],
+        [
+          "Reflect",
+          "Wish",
+          "Haze"
+        ],
+        "Rest"
+      ],
+      "ability": "Early Bird",
+      "item": "Leftovers",
+      "nature": "Timid",
+      "evs": {
+        "hp": 252,
+        "spa": 4,
+        "spe": 252
+      }
+    },
+    "Calm Mind": {
+      "moves": [
+        "Calm Mind",
+        "Psychic",
+        [
+          "Hidden Power Fire",
+          "Thief"
+        ],
+        [
+          "Substitute",
+          "Rest",
+          "Thunder Wave",
+          "Endure"
+        ]
+      ],
+      "ability": [
+        "Synchronize",
+        "Early Bird"
+      ],
+      "item": [
+        "Leftovers",
+        "Lum Berry",
+        "No Item",
+        "Salac Berry"
+      ],
+      "nature": "Timid",
+      "evs": {
+        "spa": 252,
+        "spd": 4,
+        "spe": 252
+      }
+    },
+    "Choice Band": {
+      "moves": [
+        "Drill Peck",
+        "Hidden Power Ground",
+        "Shadow Ball",
+        "Quick Attack"
+      ],
+      "item": "Choice Band",
+      "nature": [
+        "Jolly",
+        "Adamant"
+      ],
+      "evs": {
+        "atk": 252,
+        "def": 4,
+        "spe": 252
+      }
+    }
+  },
+  "Politoed": {
+    "Offensive": {
+      "moves": [
+        [
+          "Surf",
+          "Hydro Pump"
+        ],
+        "Ice Beam",
+        "Hidden Power Electric",
+        [
+          "Counter",
+          "Toxic",
+          "Substitute",
+          "Psychic"
+        ]
+      ],
+      "ability": [
+        "Damp",
+        "Water Absorb"
+      ],
+      "item": [
+        "Leftovers",
+        "Lum Berry"
+      ],
+      "nature": "Modest",
+      "evs": {
+        "hp": 136,
+        "def": 4,
+        "spa": 252,
+        "spd": 20,
+        "spe": 96
+      }
+    },
+    "Defensive": {
+      "moves": [
+        "Surf",
+        "Seismic Toss",
+        "Toxic",
+        [
+          "Rest",
+          "Protect"
+        ]
+      ],
+      "ability": "Damp",
+      "item": "Leftovers",
+      "nature": "Calm",
+      "evs": {
+        "hp": 252,
+        "def": 4,
+        "spd": 252
+      }
+    }
+  },
+  "Pineco": {
+    "Spikes": {
+      "moves": [
+        "Spikes",
+        "Explosion",
+        [
+          "Rapid Spin",
+          "Earthquake"
+        ],
+        [
+          "Toxic",
+          "Earthquake"
+        ]
+      ],
+      "item": "Leftovers",
+      "nature": "Impish",
+      "evs": {
+        "hp": 252,
+        "atk": 4,
+        "def": 252
+      }
+    }
+  },
+  "Shuckle": {
+    "Mixed Wall": {
+      "moves": [
+        "Toxic",
+        "Encore",
+        "Wrap",
+        "Rest"
+      ],
+      "item": "Leftovers",
+      "nature": "Careful",
+      "evs": {
+        "hp": 252,
+        "def": 4,
+        "spd": 252
+      }
+    }
+  },
+  "Sneasel": {
+    "Swords Dance": {
+      "moves": [
+        "Swords Dance",
+        [
+          "Double-Edge",
+          "Return"
+        ],
+        "Hidden Power Ground",
+        "Shadow Ball"
+      ],
+      "item": "Lum Berry",
+      "nature": "Jolly",
+      "evs": {
+        "hp": 68,
+        "atk": 252,
+        "spe": 188
+      }
+    }
+  },
+  "Octillery": {
+    "Lead": {
+      "moves": [
+        "Surf",
+        "Fire Blast",
+        "Hidden Power Electric",
+        "Thunder Wave"
+      ],
+      "item": "Leftovers",
+      "nature": "Modest",
+      "evs": {
+        "hp": 244,
+        "def": 12,
+        "spa": 252
+      }
+    }
+  },
+  "Stantler": {
+    "Wallbreaker": {
+      "moves": [
+        [
+          "Double-Edge",
+          "Return"
+        ],
+        "Earthquake",
+        "Shadow Ball",
+        [
+          "Thunder Wave",
+          "Substitute",
+          "Return",
+          "Toxic"
+        ]
+      ],
+      "item": [
+        "Silk Scarf",
+        "Leftovers",
+        "Choice Band"
+      ],
+      "nature": [
+        "Jolly",
+        "Adamant"
+      ],
+      "evs": {
+        "atk": 252,
+        "def": 4,
+        "spe": 252
+      }
+    }
+  },
+  "Pupitar": {
+    "Dragon Dance": {
+      "moves": [
+        "Dragon Dance",
+        "Earthquake",
+        "Rock Slide",
+        [
+          "Hidden Power Bug",
+          "Substitute",
+          "Endure",
+          "Protect"
+        ]
+      ],
+      "item": [
+        "Leftovers",
+        "Liechi Berry"
+      ],
+      "nature": "Jolly",
+      "evs": {
+        "atk": 252,
+        "def": 4,
+        "spe": 252
+      }
+    }
+  },
+  "Sableye": {
+    "Wall": {
+      "moves": [
+        [
+          "Seismic Toss",
+          "Night Shade"
+        ],
+        "Toxic",
+        [
+          "Knock Off",
+          "Shadow Ball"
+        ],
+        "Recover"
+      ],
+      "item": "Leftovers",
+      "nature": "Impish",
+      "evs": {
+        "hp": 252,
+        "def": 252,
+        "spd": 4
+      }
+    }
+  },
+  "Aggron": {
+    "Thunder Wave": {
+      "moves": [
+        "Rock Slide",
+        "Thunder Wave",
+        [
+          "Earthquake",
+          "Focus Punch"
+        ],
+        [
+          "Substitute",
+          "Double-Edge"
+        ]
+      ],
+      "ability": "Rock Head",
+      "item": "Leftovers",
+      "nature": [
+        "Adamant",
+        "Jolly"
+      ],
+      "evs": {
+        "atk": 252,
+        "def": 4,
+        "spe": 252
+      }
+    },
+    "Choice Band": {
+      "moves": [
+        "Rock Slide",
+        "Double-Edge",
+        "Earthquake",
+        [
+          "Focus Punch",
+          "Brick Break",
+          "Hidden Power Flying"
+        ]
+      ],
+      "ability": "Rock Head",
+      "item": "Choice Band",
+      "nature": [
+        "Adamant",
+        "Jolly"
+      ],
+      "evs": {
+        "atk": 252,
+        "def": 4,
+        "spe": 252
+      }
+    }
+  },
+  "Roselia": {
+    "Defensive Spikes": {
+      "moves": [
+        "Spikes",
+        [
+          "Giga Drain",
+          "Hidden Power Grass"
+        ],
+        [
+          "Stun Spore",
+          "Hidden Power Fire",
+          "Aromatherapy"
+        ],
+        "Synthesis"
+      ],
+      "item": "Leftovers",
+      "nature": "Calm",
+      "evs": {
+        "hp": 252,
+        "def": 4,
+        "spd": 252
+      }
+    }
+  },
+  "Swalot": {
+    "Tank": {
+      "moves": [
+        "Sludge Bomb",
+        "Hidden Power Ground",
+        [
+          "Shadow Ball",
+          "Giga Drain"
+        ],
+        [
+          "Counter",
+          "Explosion"
+        ]
+      ],
+      "ability": "Sticky Hold",
+      "item": "Leftovers",
+      "nature": [
+        "Careful",
+        "Sassy"
+      ],
+      "evs": {
+        "hp": 232,
+        "atk": 140,
+        "spd": 136
+      }
+    }
+  },
+  "Sharpedo": {
+    "Choice Band": {
+      "moves": [
+        "Earthquake",
+        "Hidden Power Flying",
+        "Crunch",
+        [
+          "Hyper Beam",
+          "Double-Edge"
+        ]
+      ],
+      "item": "Choice Band",
+      "nature": "Hasty",
+      "evs": {
+        "atk": 252,
+        "spa": 4,
+        "spe": 252
+      }
+    }
+  },
+  "Wailord": {
+    "Wallbreaker": {
+      "moves": [
+        [
+          "Hydro Pump",
+          "Surf"
+        ],
+        "Ice Beam",
+        "Hidden Power Electric",
+        "Self-Destruct"
+      ],
+      "item": "Leftovers",
+      "nature": "Modest",
+      "evs": {
+        "spa": 252,
+        "spd": 172,
+        "spe": 84
+      }
+    }
+  },
+  "Camerupt": {
+    "Physically Defensive": {
+      "moves": [
+        "Earthquake",
+        [
+          "Fire Blast",
+          "Flamethrower"
+        ],
+        [
+          "Toxic",
+          "Rock Slide"
+        ],
+        [
+          "Protect",
+          "Explosion"
+        ]
+      ],
+      "item": "Leftovers",
+      "nature": "Relaxed",
+      "evs": {
+        "hp": 252,
+        "def": 252,
+        "spa": 4
+      }
+    },
+    "Offensive": {
+      "moves": [
+        "Earthquake",
+        [
+          "Fire Blast",
+          "Overheat"
+        ],
+        "Rock Slide",
+        [
+          "Substitute",
+          "Explosion"
+        ]
+      ],
+      "item": [
+        "Leftovers",
+        "Choice Band"
+      ],
+      "nature": "Adamant",
+      "evs": {
+        "atk": 252,
+        "spd": 4,
+        "spe": 252
+      }
+    }
+  },
+  "Cacturne": {
+    "Offensive Spikes": {
+      "moves": [
+        "Spikes",
+        "Endure",
+        "Destiny Bond",
+        [
+          "Hidden Power Dark",
+          "Hidden Power Grass"
+        ]
+      ],
+      "item": "Salac Berry",
+      "nature": "Timid",
+      "evs": {
+        "hp": 252,
+        "spd": 4,
+        "spe": 252
+      }
+    },
+    "Bulky Spikes": {
+      "moves": [
+        "Spikes",
+        "Giga Drain",
+        "Hidden Power Dark",
+        [
+          "Counter",
+          "Encore",
+          "Leech Seed",
+          "Toxic"
+        ]
+      ],
+      "item": "Leftovers",
+      "nature": "Bold",
+      "evs": {
+        "hp": 252,
+        "def": 80,
+        "spe": 176
+      }
+    }
+  },
+  "Whiscash": {
+    "Substitute": {
+      "moves": [
+        "Earthquake",
+        "Substitute",
+        "Ice Beam",
+        [
+          "Toxic",
+          "Rock Slide"
+        ]
+      ],
+      "item": "Leftovers",
+      "nature": "Naughty",
+      "evs": {
+        "hp": 172,
+        "atk": 160,
+        "spe": 176
+      }
+    },
+    "Defensive": {
+      "moves": [
+        "Earthquake",
+        "Ice Beam",
+        [
+          "Toxic",
+          "Rest"
+        ],
+        [
+          "Protect",
+          "Sleep Talk"
+        ]
+      ],
+      "item": "Leftovers",
+      "nature": "Relaxed",
+      "evs": {
+        "hp": 252,
+        "atk": 4,
+        "def": 252
+      }
+    }
+  },
+  "Banette": {
+    "Offensive Utility": {
+      "moves": [
+        "Shadow Ball",
+        "Hidden Power Fighting",
+        [
+          "Will-O-Wisp",
+          "Thunder Wave"
+        ],
+        [
+          "Taunt",
+          "Substitute",
+          "Destiny Bond",
+          "Thunder Wave"
+        ]
+      ],
+      "item": "Leftovers",
+      "nature": "Adamant",
+      "evs": {
+        "hp": 116,
+        "atk": 252,
+        "spe": 140
+      }
+    },
+    "Salac Berry": {
+      "moves": [
+        "Shadow Ball",
+        "Hidden Power Fighting",
+        "Destiny Bond",
+        [
+          "Endure",
+          "Substitute"
+        ]
+      ],
+      "item": "Salac Berry",
+      "nature": [
+        "Adamant",
+        "Jolly"
+      ],
+      "evs": {
+        "hp": 4,
+        "atk": 252,
+        "spe": 252
+      }
+    },
+    "Choice Band": {
+      "moves": [
+        "Shadow Ball",
+        "Hidden Power Fighting",
+        "Double-Edge",
+        "Body Slam"
+      ],
+      "item": "Choice Band",
+      "nature": [
+        "Adamant",
+        "Jolly"
+      ],
+      "evs": {
+        "atk": 252,
+        "def": 4,
+        "spe": 252
+      }
+    }
+  },
+  "Absol": {
+    "Swords Dance": {
+      "moves": [
+        "Swords Dance",
+        [
+          "Return",
+          "Double-Edge"
+        ],
+        "Hidden Power Ground",
+        "Shadow Ball"
+      ],
+      "item": "Lum Berry",
+      "nature": "Adamant",
+      "evs": {
+        "hp": 40,
+        "atk": 252,
+        "spe": 216
+      }
+    }
+  },
+  "Huntail": {
+    "Rain Dance Sweeper": {
+      "moves": [
+        "Rain Dance",
+        [
+          "Hydro Pump",
+          "Surf"
+        ],
+        "Ice Beam",
+        "Hidden Power Electric"
+      ],
+      "item": [
+        "Lum Berry",
+        "Mystic Water",
+        "Leftovers"
+      ],
+      "nature": [
+        "Modest",
+        "Timid"
+      ],
+      "evs": {
+        "hp": 4,
+        "spa": 252,
+        "spe": 252
+      }
+    }
+  },
+  "Relicanth": {
+    "Physical Wall": {
+      "moves": [
+        [
+          "Rock Slide",
+          "Hidden Power Rock"
+        ],
+        "Earthquake",
+        [
+          "Toxic",
+          "Rest"
+        ],
+        [
+          "Protect",
+          "Sleep Talk"
+        ]
+      ],
+      "item": "Leftovers",
+      "nature": "Impish",
+      "evs": {
+        "hp": 252,
+        "def": 156,
+        "spd": 100
+      }
+    }
+  },
+  "Metang": {
+    "Defensive": {
+      "moves": [
+        "Earthquake",
+        "Psychic",
+        "Toxic",
+        [
+          "Protect",
+          "Explosion"
+        ]
+      ],
+      "item": "Leftovers",
+      "nature": "Relaxed",
+      "evs": {
+        "hp": 252,
+        "def": 60,
+        "spd": 196
+      }
+    },
+    "Special Attacker": {
+      "moves": [
+        "Psychic",
+        "Thunder Punch",
+        [
+          "Earthquake",
+          "Hidden Power Fire"
+        ],
+        [
+          "Toxic",
+          "Explosion",
+          "Pursuit"
+        ]
+      ],
+      "item": "Leftovers",
+      "nature": [
+        "Quiet",
+        "Modest"
+      ],
+      "evs": {
+        "hp": 252,
+        "def": 32,
+        "spa": 216,
+        "spd": 8
+      }
+    }
+  }
+}

@@ -16,9 +16,34 @@ const { Battle, Dex, TeamValidator } = Showdown;
 const root = path.dirname(fileURLToPath(import.meta.url));
 const dex = Dex.mod('gen3');
 const teamValidator = new TeamValidator('gen3customgame@@@Obtainable Moves');
-const smogonSets = JSON.parse(readFileSync(path.join(root, 'DBs', 'gen3.json'), 'utf8'));
-const smogonSetsBySpecies = new Map(Object.entries(smogonSets)
-  .map(([name, sets]) => [Dex.toID(name), sets]));
+const smogonTierFiles = {
+  ubers: 'gen3ubers.json',
+  ou: 'gen3ou.json',
+  uu: 'gen3uu.json',
+  ru: 'gen3ru.json',
+  nu: 'gen3nu.json',
+  pu: 'gen3pu.json',
+  zu: 'gen3zu.json',
+  lc: 'gen3lc.json',
+  doublesou: 'gen3doublesou.json',
+};
+function mergeSmogonSets() {
+  const merged = new Map();
+  for (const [tier, fileName] of Object.entries(smogonTierFiles)) {
+    const tierSets = JSON.parse(readFileSync(
+      path.join(root, 'DBs', 'gen3-tiers', fileName),
+      'utf8',
+    ));
+    for (const [name, sets] of Object.entries(tierSets)) {
+      const speciesId = Dex.toID(name);
+      const speciesTiers = merged.get(speciesId) || {};
+      speciesTiers[tier] = { ...(speciesTiers[tier] || {}), ...sets };
+      merged.set(speciesId, speciesTiers);
+    }
+  }
+  return merged;
+}
+const smogonSetsBySpecies = mergeSmogonSets();
 const randomBattleSets = JSON.parse(readFileSync(
   path.join(root, 'node_modules', 'pokemon-showdown', 'data', 'random-battles', 'gen3', 'sets.json'),
   'utf8',
@@ -392,7 +417,8 @@ function createOpponentTeamAttempt(facility = 'tower') {
     const level = levelFor(facility);
     const requireFourMoves = facility === 'randoms';
     const set = createSmogonSet(species, level, requireFourMoves) ||
-      createRandomBattleSet(species, usedItems, level, requireFourMoves);
+      createRandomBattleSet(species, usedItems, level, requireFourMoves) ||
+      createGeneratedSet(species, usedItems, level);
     if (!set) continue;
     set.shiny = Math.random() < 1 / 4096;
     if (set.item) usedItems.add(Dex.toID(set.item));
@@ -447,10 +473,96 @@ function fillerDamageScore(move, species) {
   return fillerBasePower(move) * attack * accuracy;
 }
 
-function strongestFillerMove(candidates, species) {
+function strongestFillerMove(candidates, species, includeMove = () => true) {
   return candidates
-    .filter(move => fillerBasePower(move) > 0 && isOneTurnFillerMove(move))
+    .filter(move => includeMove(move) && fillerBasePower(move) > 0 && isOneTurnFillerMove(move))
     .sort((a, b) => fillerDamageScore(b, species) - fillerDamageScore(a, species))[0] || null;
+}
+
+function pickBestUnselectedMove(candidates, species, selectedIds) {
+  return strongestFillerMove(
+    candidates,
+    species,
+    move => !selectedIds.has(normalizedMoveId(move.name)),
+  );
+}
+
+function generatedStatusPriority(move) {
+  const data = dex.moves.get(move.id);
+  if (move.id === 'toxic') return 0;
+  if (move.id === 'thunderwave') return 1;
+  if (move.id === 'willowisp') return 2;
+  if (data.flags.heal && data.target === 'self') return 3;
+  if (['reflect', 'lightscreen'].includes(data.sideCondition)) return 4;
+  return 5;
+}
+
+function createGeneratedSet(species, usedItems, level = 50) {
+  const learnableMoves = getLearnsetMoves(species.id, level) || [];
+  const availableMoves = learnableMoves.filter(isOneTurnFillerMove);
+  const moves = [];
+  const selectedIds = new Set();
+  const addMove = move => {
+    if (!move || selectedIds.has(normalizedMoveId(move.name))) return false;
+    moves.push(move.name);
+    selectedIds.add(normalizedMoveId(move.name));
+    return true;
+  };
+
+  const attackCategory = species.baseStats.atk >= species.baseStats.spa ? 'Physical' : 'Special';
+  const stabMoves = availableMoves.filter(move => species.types.includes(move.type));
+  addMove(pickBestUnselectedMove(
+    stabMoves.filter(move => move.category === attackCategory),
+    species,
+    selectedIds,
+  ) || pickBestUnselectedMove(stabMoves, species, selectedIds));
+
+  addMove(pickBestUnselectedMove(
+    availableMoves.filter(move => ['allAdjacent', 'allAdjacentFoes'].includes(move.target)),
+    species,
+    selectedIds,
+  ));
+
+  const statusMoves = availableMoves
+    .filter(move => move.category === 'Status')
+    .sort((a, b) => generatedStatusPriority(a) - generatedStatusPriority(b));
+  addMove(statusMoves.find(move => !selectedIds.has(normalizedMoveId(move.name))));
+
+  while (moves.length < 4) {
+    const nextAttack = pickBestUnselectedMove(availableMoves, species, selectedIds);
+    if (nextAttack) {
+      addMove(nextAttack);
+      continue;
+    }
+    const nextStatus = statusMoves.find(move => !selectedIds.has(normalizedMoveId(move.name)));
+    if (!addMove(nextStatus)) break;
+  }
+  if (!moves.length) return null;
+
+  const attackScores = moves.reduce((scores, name) => {
+    const move = availableMoves.find(candidate => Dex.toID(candidate.name) === Dex.toID(name));
+    if (move?.category === 'Physical') scores.physical += fillerDamageScore(move, species);
+    if (move?.category === 'Special') scores.special += fillerDamageScore(move, species);
+    return scores;
+  }, { physical: 0, special: 0 });
+  const usesPhysicalAttack = attackScores.physical > attackScores.special ||
+    (attackScores.physical === attackScores.special && attackCategory === 'Physical');
+  const attackStat = usesPhysicalAttack ? 'atk' : 'spa';
+  const availableItems = items.filter(item => !usedItems.has(item.id));
+  const item = pickRandom(availableItems.length ? availableItems : items);
+  const set = {
+    name: '',
+    species: species.name,
+    ability: species.abilities[0],
+    item: item?.name || '',
+    level,
+    nature: pickRandom(usesPhysicalAttack ? ['Jolly', 'Adamant'] : ['Timid', 'Modest']),
+    evs: { hp: 4, [attackStat]: 252, spe: 252 },
+    ivs: perfectIvs(),
+    moves,
+  };
+  if (!applyHiddenPowerToSet(set, { speciesTypes: species.types, randomizeGeneric: true })) return null;
+  return teamValidator.validateTeam([set]) ? null : set;
 }
 
 function chooseFillerMove(set, species, level) {
