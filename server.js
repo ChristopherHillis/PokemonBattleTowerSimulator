@@ -370,6 +370,67 @@ function pickRandom(itemsList) {
   return itemsList[Math.floor(Math.random() * itemsList.length)];
 }
 
+const TYPE_BOOST_ITEMS = {
+  bug: ['silverpowder'],
+  dark: ['blackglasses'],
+  dragon: ['dragonfang'],
+  electric: ['magnet'],
+  fighting: ['blackbelt'],
+  fire: ['charcoal'],
+  flying: ['sharpbeak'],
+  ghost: ['spelltag'],
+  grass: ['miracleseed'],
+  ground: ['softsand'],
+  ice: ['nevermeltice'],
+  normal: ['silkscarf'],
+  poison: ['poisonbarb'],
+  psychic: ['twistedspoon'],
+  rock: ['hardstone'],
+  steel: ['metalcoat'],
+  water: ['mysticwater', 'seaincense'],
+};
+
+function chooseRandomSetItem(species, moveNames, usedItems) {
+  const moveData = moveNames.map(name => moveById.get(Dex.toID(name)) || dex.moves.get(name));
+  const moveIds = new Set(moveData.map(move => move.id));
+  const moveTypes = new Set(moveData.map(move => move.type.toLowerCase()));
+  const physicalMoves = moveData.filter(move => move.category === 'Physical' && move.basePower > 0);
+  const specialMoves = moveData.filter(move => move.category === 'Special' && move.basePower > 0);
+  const itemIds = new Set([
+    'leftovers', 'sitrusberry', 'oranberry', 'lumberry', 'chestoberry',
+    'cheriberry', 'pechaberry', 'rawstberry', 'aspearberry', 'persimberry',
+    'quickclaw', 'kingsrock', 'scopelens', 'shellbell', 'focusband',
+    'brightpowder', 'laxincense',
+  ]);
+
+  if (moveIds.has('substitute') || moveIds.has('endure') ||
+    moveIds.has('reversal') || moveIds.has('flail')) {
+    itemIds.add('salacberry');
+    if (physicalMoves.length) itemIds.add('liechiberry');
+    if (specialMoves.length) itemIds.add('petayaberry');
+    itemIds.add('apicotberry');
+  }
+  for (const [type, boosters] of Object.entries(TYPE_BOOST_ITEMS)) {
+    if (moveTypes.has(type)) boosters.forEach(itemId => itemIds.add(itemId));
+  }
+  if (physicalMoves.length === moveNames.length && physicalMoves.length >= 3) {
+    itemIds.add('choiceband');
+  }
+  if (species.id === 'pikachu') itemIds.add('lightball');
+  if (species.id === 'cubone' || species.id === 'marowak') itemIds.add('thickclub');
+  if (species.id === 'farfetchd') itemIds.add('stick');
+  if (species.id === 'clamperl') {
+    itemIds.add('deepseatooth');
+    itemIds.add('deepseascale');
+  }
+  if (species.id === 'latias' || species.id === 'latios') itemIds.add('souldew');
+  if (species.id === 'chansey') itemIds.add('luckypunch');
+  if (species.id === 'ditto') itemIds.add('metalpowder');
+
+  const candidates = items.filter(item => itemIds.has(item.id) && !usedItems.has(item.id));
+  return pickRandom(candidates.length ? candidates : items.filter(item => itemIds.has(item.id)))?.name || '';
+}
+
 function createOpponentTeam(facility = 'tower') {
   if (facility === 'metronome') return createMetronomeTeam();
   for (let attempt = 0; attempt < 20; attempt += 1) {
@@ -537,6 +598,24 @@ function createGeneratedSet(species, usedItems, level = 50) {
     const nextStatus = statusMoves.find(move => !selectedIds.has(normalizedMoveId(move.name)));
     if (!addMove(nextStatus)) break;
   }
+  if (moves.length < 4) {
+    const remainingMoves = availableMoves
+      .filter(move => !selectedIds.has(normalizedMoveId(move.name)))
+      .sort((a, b) => {
+        const aAttack = fillerBasePower(a) > 0 ? 1 : 0;
+        const bAttack = fillerBasePower(b) > 0 ? 1 : 0;
+        if (aAttack !== bAttack) return bAttack - aAttack;
+        const aStatusPriority = a.category === 'Status' ? generatedStatusPriority(a) : 5;
+        const bStatusPriority = b.category === 'Status' ? generatedStatusPriority(b) : 5;
+        return aStatusPriority - bStatusPriority ||
+          fillerDamageScore(b, species) - fillerDamageScore(a, species) ||
+          a.name.localeCompare(b.name);
+      });
+    for (const move of remainingMoves) {
+      if (moves.length === 4) break;
+      addMove(move);
+    }
+  }
   if (!moves.length) return null;
 
   const attackScores = moves.reduce((scores, name) => {
@@ -548,13 +627,12 @@ function createGeneratedSet(species, usedItems, level = 50) {
   const usesPhysicalAttack = attackScores.physical > attackScores.special ||
     (attackScores.physical === attackScores.special && attackCategory === 'Physical');
   const attackStat = usesPhysicalAttack ? 'atk' : 'spa';
-  const availableItems = items.filter(item => !usedItems.has(item.id));
-  const item = pickRandom(availableItems.length ? availableItems : items);
+  const item = chooseRandomSetItem(species, moves, usedItems);
   const set = {
     name: '',
     species: species.name,
     ability: species.abilities[0],
-    item: item?.name || '',
+    item,
     level,
     nature: pickRandom(usesPhysicalAttack ? ['Jolly', 'Adamant'] : ['Timid', 'Modest']),
     evs: { hp: 4, [attackStat]: 252, spe: 252 },
@@ -662,13 +740,12 @@ function createRandomBattleSet(species, usedItems, level = 50, requireFourMoves 
           !selectedMoves.some(chosen => normalizedMoveId(chosen) === normalizedMoveId(candidate))));
         selectedMoves.push(move);
       }
-      const availableItems = items.filter(item => !usedItems.has(item.id));
-      const item = pickRandom(availableItems.length ? availableItems : items);
+      const item = chooseRandomSetItem(species, selectedMoves, usedItems);
       const set = {
         name: '',
         species: species.name,
         ability: chooseOption(randomSet.abilities) || species.abilities[0],
-        item: item?.name || '',
+        item,
         level,
         nature: 'Serious',
         evs: { hp: 84, atk: 84, def: 84, spa: 84, spd: 84, spe: 84 },
