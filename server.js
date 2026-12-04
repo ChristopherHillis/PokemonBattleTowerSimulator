@@ -1177,60 +1177,74 @@ function switchEntryBonus(source, target, knownThreat) {
   return score;
 }
 
+function evaluateSwitchIn(battle, target, pokemon) {
+  const risk = estimateIncomingThreat(battle, target, pokemon);
+  const offense = bestMoveScore(battle, pokemon, target);
+  const hazardDamage = switchHazardDamage(battle.p2, pokemon);
+  const entryBonus = switchEntryBonus(pokemon, target, risk);
+  return {
+    risk,
+    offense,
+    position: offense - risk * 0.55 - hazardDamage + entryBonus,
+  };
+}
+
+function forcedSwitchTarget(battle) {
+  const active = battle.p1.active.find(pokemon => pokemon && !pokemon.fainted);
+  if (active) return active;
+  const queuedSwitch = battle.p1.choice.actions.find(action =>
+    action.choice === 'instaswitch' || action.choice === 'switch',
+  );
+  return queuedSwitch?.target || null;
+}
+
 function chooseForcedSwitch(battle) {
   const opponentSide = battle.p2;
-  const target = battle.p1.active[0];
+  const target = forcedSwitchTarget(battle);
+  const targets = target ? [target] : battle.p1.pokemon.filter(pokemon => !pokemon.fainted);
   const candidates = opponentSide.pokemon
     .map((pokemon, index) => ({ pokemon, index }))
     .filter(({ pokemon }) => !pokemon.isActive && !pokemon.fainted);
   if (!candidates.length) throw new Error('Opponent has no available Pokémon to switch in.');
-  if (!target) return candidates[0].index + 1;
 
-  const scored = candidates.map(candidate => {
-    const offense = bestMoveScore(battle, candidate.pokemon, target);
-    const incoming = estimateIncomingThreat(battle, target, candidate.pokemon);
-    const hazardDamage = switchHazardDamage(opponentSide, candidate.pokemon);
-    const health = candidate.pokemon.hp / Math.max(1, candidate.pokemon.maxhp);
-    const entryBonus = switchEntryBonus(candidate.pokemon, target, incoming);
-    const likelyKnockoutPenalty = incoming >= candidate.pokemon.hp
-      ? 70
-      : incoming >= candidate.pokemon.hp * 0.65 ? 26 : 0;
+  const scored = candidates.map(({ pokemon, index }) => {
+    const score = targets.length
+      ? targets.reduce((total, possibleTarget) =>
+        total + evaluateSwitchIn(battle, possibleTarget, pokemon).position,
+      0) / targets.length
+      : 0;
     return {
-      index: candidate.index + 1,
-      score: offense * 0.75 - incoming * 0.8 - likelyKnockoutPenalty -
-        hazardDamage + health * 14 + entryBonus,
+      index: index + 1,
+      score,
     };
   });
-  const bestScore = Math.max(...scored.map(candidate => candidate.score));
-  return pickRandom(scored.filter(candidate => candidate.score >= bestScore - 1)).index;
+  return scored.reduce((best, candidate) =>
+    candidate.score > best.score ? candidate : best,
+  ).index;
 }
 
 function chooseStrategicSwitch(entry, request, current, target, bestMove) {
   const battle = entry.battle;
-  if (request.active?.[0]?.trapped || !target) return null;
+  if (entry.switchCooldown || request.active?.[0]?.trapped || !target) return null;
 
   const currentRisk = estimateIncomingThreat(battle, target, current);
   const currentPosition = bestMove.score - (currentRisk || 0) * 0.55;
   const imminentKnockout = currentRisk !== null && currentRisk >= current.hp * 0.82;
-  const switchedLastTurn = entry.lastStrategicSwitchTurn === battle.turn - 1;
   const candidates = battle.p2.pokemon
     .map((pokemon, index) => ({ pokemon, index }))
     .filter(({ pokemon }) => !pokemon.isActive && !pokemon.fainted)
     .map(({ pokemon, index }) => {
       // Evaluate each candidate against every move in the player's known set,
       // including moves the player has not revealed in battle yet.
-      const risk = estimateIncomingThreat(battle, target, pokemon);
-      const offense = bestMoveScore(battle, pokemon, target);
-      const hazardDamage = switchHazardDamage(battle.p2, pokemon);
+      const { risk, offense, position: switchPosition } = evaluateSwitchIn(battle, target, pokemon);
       const naturalCureBonus = current.ability === 'naturalcure' && current.status ? 7 : 0;
-      const entryBonus = switchEntryBonus(pokemon, target, risk || 0) + naturalCureBonus;
-      const position = offense - (risk || 0) * 0.55 - hazardDamage + entryBonus;
+      const position = switchPosition + naturalCureBonus;
       const savesFromKnockout = imminentKnockout && risk !== null &&
         risk < pokemon.hp * 0.65 && offense >= bestMove.score * 0.45;
       return { index: index + 1, risk, offense, position, savesFromKnockout };
     })
     .filter(candidate => candidate.savesFromKnockout ||
-      (!switchedLastTurn && candidate.position >= currentPosition + 22));
+      candidate.position >= currentPosition + 22);
   if (!candidates.length) return null;
 
   const best = Math.max(...candidates.map(candidate =>
@@ -1252,6 +1266,7 @@ function chooseOpponentAction(entry) {
     if (!battle.choose('p2', `switch ${switchIndex}`)) {
       throw new Error('Opponent could not make its required legal switch.');
     }
+    entry.switchCooldown = true;
     return;
   }
 
@@ -1273,12 +1288,13 @@ function chooseOpponentAction(entry) {
     if (!battle.choose('p2', `switch ${switchIndex}`)) {
       throw new Error('Opponent could not make its selected legal switch.');
     }
-    entry.lastStrategicSwitchTurn = battle.turn;
+    entry.switchCooldown = true;
     return;
   }
   if (!battle.choose('p2', `move ${bestMove.index + 1}`)) {
     throw new Error('Opponent could not select its chosen legal move.');
   }
+  entry.switchCooldown = false;
 }
 
 function settleOpponentChoices(entry) {
@@ -1288,6 +1304,10 @@ function settleOpponentChoices(entry) {
     const request = battle.p2.activeRequest;
     if (!request || request.wait) return;
     if (choicesMade > 0 && battle.p1.activeRequest && !battle.p1.activeRequest.wait) return;
+    if (request.forceSwitch?.some(Boolean) && !forcedSwitchTarget(battle) &&
+      battle.p1.activeRequest?.forceSwitch?.some(Boolean)) {
+      return;
+    }
     chooseOpponentAction(entry);
     choicesMade += 1;
   }
@@ -1364,7 +1384,7 @@ async function handleApi(request, response, url) {
       facility,
       lastLogPosition: 0,
       revealedOpponentPokemon: new Set(),
-      lastStrategicSwitchTurn: null,
+      switchCooldown: false,
     };
     battles.set(id, entry);
     sendJson(response, 201, battleState(entry));
