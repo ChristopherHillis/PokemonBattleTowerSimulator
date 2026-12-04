@@ -159,6 +159,10 @@ h1 em { color: var(--acid); font-weight: 500; font-style: normal; }
 @media (max-width: 620px) {
   .facility-tabs { flex-wrap:wrap; }
   .history-team { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .roster-subtitle { flex-wrap: wrap; }
+  .roster-types { flex: 0 0 100%; flex-wrap: wrap; }
+  .roster-item { margin-top: 2px; }
+  .roster-item::before { content: none; }
 }
 .roster-panel { display: flex; flex-direction: column; }
 .panel-topline { min-height: 69px; padding: 17px 19px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid rgba(134, 154, 165, .13); }
@@ -191,9 +195,11 @@ h1 em { color: var(--acid); font-weight: 500; font-style: normal; }
 .roster-meta { min-width: 0; }
 .roster-title, .roster-subtitle { display: block; }
 .roster-title { overflow: hidden; color: #e6ece8; font: 600 12px var(--display); text-overflow: ellipsis; white-space: nowrap; }
-.roster-subtitle { display: flex; align-items: center; gap: 5px; margin-top: 5px; overflow: hidden; color: #84919b; font: 9px var(--mono); white-space: nowrap; }
-.roster-types { min-width: 0; display: inline-flex; gap: 3px; overflow: hidden; }
+.roster-subtitle { display: flex; align-items: center; gap: 4px; margin-top: 5px; color: #84919b; font: 9px var(--mono); }
+.roster-types { min-width: 0; display: inline-flex; gap: 3px; overflow: visible; }
+.roster-types .type-chip { flex: 0 0 auto; white-space: nowrap; }
 .roster-item { flex: 0 0 auto; display: inline-flex; align-items: center; }
+.roster-item::before { content: '·'; margin-right: 5px; }
 .roster-item-icon { width: 18px; height: 18px; object-fit: contain; image-rendering: pixelated; }
 .roster-item.no-item { color: #687780; font-size: 8px; }
 .roster-slot { color: #586671; font: 9px var(--mono); text-align: right; }
@@ -377,6 +383,7 @@ h1 em { color: var(--acid); font-weight: 500; font-style: normal; }
 .showdown-background-effect { position: absolute; z-index: 1; inset: 0; pointer-events: none; }
 .showdown-bg-tint { position: absolute; z-index: 1; inset: 0; opacity: 0; pointer-events: none; }
 .battle-mon-info { position: relative; z-index: 3; display: grid; grid-template-rows: 14px 9px minmax(12px, auto); row-gap: 4px; align-content: start; width: 100%; min-width: 0; padding: 7px 10px; border: 0; background: transparent; box-shadow: none; }
+.battle-mon-info[hidden], .sprite-shadow[hidden] { display: none; }
 .battle-stat-tooltip { position:absolute; z-index:12; left:50%; top:50%; display:none; width:164px; padding:9px 11px; transform:translate(-50%,-50%); border:1px solid rgba(196,238,118,.4); background:rgba(14,22,29,.97); box-shadow:0 8px 24px rgba(0,0,0,.6); color:#c8d3ce; pointer-events:none; }
 .battle-stat-tooltip b { color:#eef5e9; font:600 9px var(--mono); }
 .battle-stat-row { display:flex; justify-content:space-between; gap:7px; padding-top:5px; color:#cad3d0; font:8px var(--mono); }

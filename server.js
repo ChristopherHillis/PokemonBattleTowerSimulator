@@ -397,10 +397,7 @@ function chooseRandomSetItem(species, moveNames, usedItems) {
   const physicalMoves = moveData.filter(move => move.category === 'Physical' && move.basePower > 0);
   const specialMoves = moveData.filter(move => move.category === 'Special' && move.basePower > 0);
   const itemIds = new Set([
-    'leftovers', 'sitrusberry', 'oranberry', 'lumberry', 'chestoberry',
-    'cheriberry', 'pechaberry', 'rawstberry', 'aspearberry', 'persimberry',
-    'quickclaw', 'kingsrock', 'scopelens', 'shellbell', 'focusband',
-    'brightpowder', 'laxincense',
+    'leftovers', 'lumberry'
   ]);
 
   if (moveIds.has('substitute') || moveIds.has('endure') ||
@@ -424,7 +421,6 @@ function chooseRandomSetItem(species, moveNames, usedItems) {
     itemIds.add('deepseascale');
   }
   if (species.id === 'latias' || species.id === 'latios') itemIds.add('souldew');
-  if (species.id === 'chansey') itemIds.add('luckypunch');
   if (species.id === 'ditto') itemIds.add('metalpowder');
 
   const candidates = items.filter(item => itemIds.has(item.id) && !usedItems.has(item.id));
@@ -1211,7 +1207,7 @@ function chooseForcedSwitch(battle) {
     const score = targets.length
       ? targets.reduce((total, possibleTarget) =>
         total + evaluateSwitchIn(battle, possibleTarget, pokemon).position,
-      0) / targets.length
+        0) / targets.length
       : 0;
     return {
       index: index + 1,

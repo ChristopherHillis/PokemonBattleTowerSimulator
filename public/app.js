@@ -304,11 +304,17 @@ function prepareBattleTheme() {
   audio.loop = true;
   audio.volume = 0;
   state.battleMusic = audio;
-  audio.play().catch(error => {
+  const reportFailure = reason => {
     if (state.battleMusic !== audio) return;
     state.battleMusic = null;
-    showToast(`Could not play battle music: ${error.message}`);
-  });
+    audio.pause();
+    showToast(`Could not play battle music "${theme}": ${reason}`);
+  };
+  audio.addEventListener('error', () => {
+    const mediaError = audio.error;
+    reportFailure(mediaError?.message || `media error ${mediaError?.code || 'unknown'}`);
+  }, { once: true });
+  audio.play().catch(error => reportFailure(error?.message || String(error)));
 }
 
 function startBattleMusic() {
@@ -504,7 +510,7 @@ function renderRoster() {
       heldItem.classList.add('no-item');
       heldItem.textContent = 'NO ITEM';
     }
-    subtitle.append(types, document.createTextNode(' · '), heldItem);
+    subtitle.append(types, heldItem);
     meta.append(title, subtitle);
 
     const slot = document.createElement('span');
@@ -1222,11 +1228,12 @@ function formatName(pokemon) {
   return pokemon.name && pokemon.name !== pokemon.species ? pokemon.name : pokemon.species;
 }
 
-function activePokemon(side) {
-  return side.team.find(pokemon => pokemon.active) ||
-    (side.actions?.kind === 'switch' ? side.team.find(pokemon => pokemon.fainted) : null) ||
-    side.team.find(pokemon => !pokemon.fainted) ||
-    side.team[0];
+function activePokemon(side, { includeFallback = true } = {}) {
+  const active = side.team.find(pokemon => pokemon.active);
+  if (active) return active;
+  if (side.actions?.kind === 'switch') return side.team.find(pokemon => pokemon.fainted) || null;
+  if (!includeFallback) return null;
+  return side.team.find(pokemon => !pokemon.fainted) || side.team[0] || null;
 }
 
 function setHealthBar(element, pokemon) {
@@ -1379,7 +1386,35 @@ function renderSide(side, pokemon, prefix) {
   const hp = $(`#${prefix}-hp`);
   const status = $(`#${prefix}-status`);
   const sprite = $(`#${prefix}-sprite`);
-  if (!pokemon) return;
+  const info = sprite.closest('.battle-side').querySelector('.battle-mon-info');
+  const shadow = $(`#${prefix}-shadow`);
+  if (!pokemon) {
+    resetBattleSpriteMotion(sprite);
+    info.hidden = true;
+    nameElement.textContent = '';
+    $(`#${prefix}-level`).textContent = '';
+    hp.textContent = '';
+    status.textContent = '';
+    status.className = 'battle-status';
+    status.title = '';
+    health.style.width = '0%';
+    health.classList.remove('medium', 'low');
+    renderBattleTypes(null, prefix);
+    $(`#${prefix}-effects`).replaceChildren();
+    setHoverPokemon(null, prefix);
+    sprite.classList.remove('fainting', 'recalling', 'pokemon-entering');
+    sprite.hidden = true;
+    sprite.removeAttribute('src');
+    sprite.removeAttribute('alt');
+    sprite.onerror = null;
+    sprite.dataset.spriteSpecies = '';
+    shadow.hidden = true;
+    shadow.classList.remove('fainting-shadow');
+    clearBattleVolatileVisuals(prefix);
+    return;
+  }
+  info.hidden = false;
+  shadow.hidden = false;
   resetBattleSpriteMotion(sprite);
   $(`#${prefix}-level`).textContent = `Lv.${pokemon.level}`;
   nameElement.textContent = formatName(pokemon);
@@ -1611,7 +1646,7 @@ function triggerMoveVisual(line, transitioning = false, userCandidates = []) {
   // Returns how long the animation lasts (ms) so the log can wait for it to finish.
   return playShowdownMove(animationId, userSide, target, {
     keepAttackerHome: animationMoveId === 'extremespeed' ||
-      (transitioning && ['meteormash', 'doubleedge'].includes(animationMoveId)),
+      (transitioning && ['meteormash', 'doubleedge', 'flail'].includes(animationMoveId)),
   }) || 0;
 }
 
@@ -2765,7 +2800,7 @@ async function appendBattleLogEvents(lines, battle, transitions, previousBattle,
   // What is on screen right now, advanced one log line at a time (copies, never the server snapshot).
   const visibleActive = new Map([
     ['player', visualCopy(activePokemon(previousBattle?.player || battle.player))],
-    ['opponent', visualCopy(activePokemon(previousBattle?.opponent || battle.opponent))],
+    ['opponent', visualCopy(activePokemon(previousBattle?.opponent || battle.opponent, { includeFallback: false }))],
   ]);
   const visualField = previousBattle?.field ? clone(previousBattle.field) : emptyBattleField();
   const lastMoveBySide = new Map();
@@ -2811,7 +2846,10 @@ async function appendBattleLogEvents(lines, battle, transitions, previousBattle,
         const moveUserSide = line.split('|')[2]?.startsWith('p1') ? 'player' : 'opponent';
         moveAnimationMs = triggerMoveVisual(line, transitionBySide.size > 0, [
           visibleActive.get(moveUserSide),
-          activePokemon(moveUserSide === 'player' ? battle.player : battle.opponent),
+          activePokemon(
+            moveUserSide === 'player' ? battle.player : battle.opponent,
+            { includeFallback: moveUserSide === 'player' },
+          ),
         ]) || 0;
       }
     }
@@ -3004,7 +3042,8 @@ async function appendBattleLogEvents(lines, battle, transitions, previousBattle,
       const switchSpecies = toId((parts[3] || '').split(',')[0]);
       const switchIdent = toId(ident.replace(/^p[12][a-z]?:\s*/i, ''));
       const entrant = side.team.find(mon => toId(mon.name) === switchIdent) ||
-        side.team.find(mon => toId(mon.species) === switchSpecies) || activePokemon(side);
+        side.team.find(mon => toId(mon.species) === switchSpecies) ||
+        activePokemon(side, { includeFallback: sidePrefix === 'player' });
       let visual = null;
       if (entrant) {
         if (sidePrefix === 'opponent' && !revealedOpponentAbilities.get(entrant.slot)?.confirmed) {
@@ -3188,10 +3227,10 @@ function createMoveTooltip(move, target) {
   return tooltip;
 }
 
-function activeTransition(previousSide, nextSide) {
+function activeTransition(previousSide, nextSide, { includeFallback = true } = {}) {
   if (!previousSide || !nextSide) return null;
-  const outgoing = activePokemon(previousSide);
-  const incoming = activePokemon(nextSide);
+  const outgoing = activePokemon(previousSide, { includeFallback });
+  const incoming = activePokemon(nextSide, { includeFallback });
   if (!outgoing || !incoming) return null;
   const outgoingId = outgoing.slot ?? `${toId(outgoing.species)}:${toId(outgoing.name)}`;
   const incomingId = incoming.slot ?? `${toId(incoming.species)}:${toId(incoming.name)}`;
@@ -3254,7 +3293,7 @@ async function renderBattle(battle, initial = false) {
   const previous = state.battle;
   const transitions = initial ? [] : [
     ['player', activeTransition(previous?.player, battle.player)],
-    ['opponent', activeTransition(previous?.opponent, battle.opponent)],
+    ['opponent', activeTransition(previous?.opponent, battle.opponent, { includeFallback: false })],
   ].filter(([, transition]) => transition);
   if (initial) {
     revealedOpponentAbilities.clear();
@@ -3266,7 +3305,7 @@ async function renderBattle(battle, initial = false) {
     $('#opponent-name').textContent = battle.opponent.name.toUpperCase();
     $('#turn-number').textContent = String(Math.max(1, battle.turn)).padStart(2, '0');
     renderSide(battle.player, activePokemon(battle.player), 'player');
-    renderSide(battle.opponent, activePokemon(battle.opponent), 'opponent');
+    renderSide(battle.opponent, activePokemon(battle.opponent, { includeFallback: false }), 'opponent');
     $('#player-sprite').hidden = true;
     $('#opponent-sprite').hidden = true;
     clearBattleVolatileVisuals('player'); // the opening log brings them back in order
@@ -3284,7 +3323,7 @@ async function renderBattle(battle, initial = false) {
   $('#opponent-name').textContent = battle.opponent.name.toUpperCase();
   $('#turn-number').textContent = String(Math.max(1, battle.turn)).padStart(2, '0');
   renderSide(battle.player, activePokemon(battle.player), 'player');
-  renderSide(battle.opponent, activePokemon(battle.opponent), 'opponent');
+  renderSide(battle.opponent, activePokemon(battle.opponent, { includeFallback: false }), 'opponent');
   positionBattleFieldVisualsAll();
   renderParty(battle.player.team, $('#party-list'));
   renderParty(battle.opponent.team, $('#opponent-party-list'), true);
