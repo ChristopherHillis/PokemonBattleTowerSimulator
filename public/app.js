@@ -593,10 +593,12 @@ function option(value, label, selected) {
   return element;
 }
 
-async function loadLearnset(species, level = levelFor('tower')) {
-  const cacheKey = `${species.id}:${level}`;
+async function loadLearnset(species, level = levelFor('tower'), allGen3Moves = false) {
+  const cacheKey = `${species.id}:${level}:${allGen3Moves}`;
   if (state.learnsets.has(cacheKey)) return state.learnsets.get(cacheKey);
-  const result = await api(`/api/learnset?species=${encodeURIComponent(species.id)}&level=${level}`);
+  const result = await api(
+    `/api/learnset?species=${encodeURIComponent(species.id)}&level=${level}&allGen3Moves=${allGen3Moves}`,
+  );
   state.learnsets.set(cacheKey, result.moves);
   return result.moves;
 }
@@ -626,11 +628,15 @@ function populateSpeciesPicker() {
 async function refreshSpeciesOptions() {
   const requestId = ++state.speciesFilterRequest;
   const moveId = $('#species-move-filter').value;
-  if (moveId && !state.speciesByMove.has(moveId)) {
+  const allGen3Moves = state.facility === 'little-cup';
+  const cacheKey = `${moveId}:${allGen3Moves}`;
+  if (moveId && !state.speciesByMove.has(cacheKey)) {
     $('#species-results-note').textContent = 'Finding Pokémon that can learn this move…';
     try {
-      const result = await api(`/api/species-filter?move=${encodeURIComponent(moveId)}`);
-      state.speciesByMove.set(moveId, new Set(result.speciesIds));
+      const result = await api(
+        `/api/species-filter?move=${encodeURIComponent(moveId)}&allGen3Moves=${allGen3Moves}`,
+      );
+      state.speciesByMove.set(cacheKey, new Set(result.speciesIds));
     } catch (error) {
       if (requestId === state.speciesFilterRequest) showToast(error.message);
       return;
@@ -670,7 +676,8 @@ function renderSpeciesOptions() {
   const moveId = $('#species-move-filter').value;
   const sortStat = $('#species-sort-stat').value;
   const direction = $('#species-sort-direction').value === 'desc' ? -1 : 1;
-  const moveMatches = moveId ? state.speciesByMove.get(moveId) : null;
+  const cacheKey = `${moveId}:${state.facility === 'little-cup'}`;
+  const moveMatches = moveId ? state.speciesByMove.get(cacheKey) : null;
   const speciesOptions = state.dex.species.filter(species => {
     if (state.facility === 'little-cup' && !isLittleCupEligible(species)) return false;
     const matchesSearch = !query ||
@@ -768,7 +775,8 @@ async function renderEditor() {
   $('#editor-empty').hidden = true;
   const species = getSpecies(set);
   const battleLevel = levelFor(state.facility);
-  const learnset = await loadLearnset(species, battleLevel);
+  const allGen3Moves = state.facility === 'little-cup';
+  const learnset = await loadLearnset(species, battleLevel, allGen3Moves);
   if (state.team[state.selected] !== set) return;
 
   renderSpeciesOptions();
@@ -792,7 +800,6 @@ async function renderEditor() {
 
   $('#nickname-input').value = set.name;
   $('#editor-level').textContent = String(battleLevel);
-  $('#learnset-note').textContent = `UP TO 4 · LEVEL ${battleLevel} LEARNSET`;
   $('.calculated-stats-heading').textContent = `LEVEL ${battleLevel} STATS AFTER EVS & NATURE`;
   $('#shiny-toggle').checked = set.shiny;
   setPokemonSprite($('#editor-sprite'), { ...species, shiny: set.shiny });
@@ -808,7 +815,7 @@ async function renderEditor() {
 
 async function createDefaultTeamSet(species) {
   const level = levelFor(state.facility);
-  const learnset = await loadLearnset(species, level);
+  const learnset = await loadLearnset(species, level, state.facility === 'little-cup');
   return {
     species: species.name,
     name: '',
@@ -1001,7 +1008,11 @@ function renderMoves(learnset, set) {
   }
   set.moves = selectedMoves.slice(0, 4);
   syncHiddenPowerIvs(set); // picking "Hidden Power Fire" rewrites the IVs to the Fire spread
-  $('#learnset-note').textContent = `UP TO 4 · LEVEL ${levelFor(state.facility)} LEARNSET${hiddenPowerIvNote(set)}`;
+  const battleLevel = levelFor(state.facility);
+  const learnsetLabel = state.facility === 'little-cup'
+    ? `FULL GEN 3 LEARNSET · STATS LEVEL ${battleLevel}`
+    : `LEVEL ${battleLevel} LEARNSET`;
+  $('#learnset-note').textContent = `UP TO 4 · ${learnsetLabel}${hiddenPowerIvNote(set)}`;
 
   for (let index = 0; index < 4; index += 1) {
     const moveName = set.moves[index] || '';
@@ -3027,20 +3038,21 @@ async function appendBattleLogEvents(lines, battle, transitions, previousBattle,
     }
 
     let hpChangePercent = null;
-    if ((command === '-damage' || command === '-heal') && activeSlot) {
+    if ((command === '-damage' || command === '-heal' || command === '-sethp') && activeSlot) {
       const currentHp = parseHpCondition(parts[3]);
       const previous = hpByActive.get(activeSlot);
       if (currentHp && previous) {
         const maxhp = currentHp.maxhp || previous.maxhp;
-        const delta = command === '-damage' ? previous.hp - currentHp.hp : currentHp.hp - previous.hp;
-        if (maxhp > 0 && delta > 0) {
-          hpChangePercent = Math.max(1, Math.round(delta * 100 / maxhp));
+        const hpDelta = currentHp.hp - previous.hp;
+        const change = command === '-damage' ? -hpDelta : hpDelta;
+        if (maxhp > 0 && change !== 0) {
+          hpChangePercent = Math.max(1, Math.round(Math.abs(change) * 100 / maxhp));
           const side = activeSlot.startsWith('p1') ? 'player' : 'opponent';
           const stack = stackBySide.get(side) || 0;
           stackBySide.set(side, stack + 1);
-          showFloatingHpChange(side, hpChangePercent, command === '-heal', stack);
-          updateActiveHp(side, currentHp.hp, maxhp);
+          showFloatingHpChange(side, hpChangePercent, change > 0, stack);
         }
+        updateActiveHp(activeSlot.startsWith('p1') ? 'player' : 'opponent', currentHp.hp, maxhp);
         hpByActive.set(activeSlot, { hp: currentHp.hp, maxhp });
       }
     }
@@ -3051,8 +3063,11 @@ async function appendBattleLogEvents(lines, battle, transitions, previousBattle,
       triggerMovePreparation(line, sidePrefix, stack);
       stackBySide.set(sidePrefix, stack + 1);
     }
-    if ((command === 'miss' || command === '-miss' || command === '-fail' || command === 'cant' || command === '-block') && sidePrefix) {
-      const stack = stackBySide.get(sidePrefix) || 0;
+    if (command === 'miss' || command === '-miss' || command === '-fail' || command === 'cant' || command === '-block') {
+      const floatSide = command === 'miss' || command === '-miss'
+        ? sideOfIdent(parts[3]) || sidePrefix
+        : sidePrefix;
+      const stack = stackBySide.get(floatSide) || 0;
       const labels = {
         miss: 'MISS!',
         '-miss': 'MISS!',
@@ -3068,8 +3083,10 @@ async function appendBattleLogEvents(lines, battle, transitions, previousBattle,
         })[parts[3]] || VOLATILE_EFFECTS[effectId(parts[3])]?.float || "CAN'T MOVE!",
       };
       const className = command === 'miss' || command === '-miss' ? 'float-miss' : command === 'cant' ? 'float-cant' : 'float-fail';
-      showFloatingBattleText(sidePrefix, labels[command], className, stack);
-      stackBySide.set(sidePrefix, stack + 1);
+      if (floatSide) {
+        showFloatingBattleText(floatSide, labels[command], className, stack);
+        stackBySide.set(floatSide, stack + 1);
+      }
     }
     if (command === '-crit' && sidePrefix) {
       const stack = stackBySide.get(sidePrefix) || 0;
@@ -3153,7 +3170,7 @@ async function appendBattleLogEvents(lines, battle, transitions, previousBattle,
       await wait(Math.max(MOVE_MIN_WAIT_MS, Math.min(MOVE_ANIMATION_MAX_WAIT_MS, moveAnimationMs + MOVE_ANIMATION_PADDING_MS)));
       if (asideSide) setSubstituteAside(asideSide, false);
     }
-    else if (command === '-damage' || command === '-heal') await wait(480);
+    else if (command === '-damage' || command === '-heal' || command === '-sethp') await wait(480);
     else if (visualBeat) await wait(visualBeat);
     else if (event && state.currentLogSide && !/^Turn \d+$/.test(event.text)) await wait(180);
   }

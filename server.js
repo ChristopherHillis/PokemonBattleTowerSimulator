@@ -177,10 +177,10 @@ async function readJson(request) {
   }
 }
 
-function getLearnsetMoves(speciesId, level = 50) {
+function getLearnsetMoves(speciesId, level = 50, allGen3Moves = false) {
   const species = speciesById.get(speciesId);
   if (!species) return null;
-  const cacheKey = `${speciesId}:${level}`;
+  const cacheKey = `${speciesId}:${level}:${allGen3Moves}`;
   if (learnsetCache.has(cacheKey)) return learnsetCache.get(cacheKey);
 
   const learnset = dex.species.getFullLearnset(speciesId);
@@ -190,7 +190,7 @@ function getLearnsetMoves(speciesId, level = 50) {
     for (const [moveId, sources] of Object.entries(entry.learnset)) {
       const obtainableAtLevel = sources.some(source => {
         if (Number(source[0]) > 3) return false;
-        return source[1] !== 'L' || Number(source.slice(2)) <= level;
+        return allGen3Moves || source[1] !== 'L' || Number(source.slice(2)) <= level;
       });
       if (!obtainableAtLevel) continue;
       if (moveId.startsWith('hiddenpower')) learnsHiddenPower = true;
@@ -304,9 +304,10 @@ function validateTeam(team, facility = 'tower') {
       (set.moves.length !== 1 || Dex.toID(set.moves[0]) !== 'metronome')) {
       return `${speciesById.get(speciesId).name} must know only Metronome in Metronome Tower.`;
     }
+    const allGen3Moves = facility === 'little-cup';
     const learnable = facility === 'metronome'
       ? null
-      : new Set(getLearnsetMoves(speciesId, expectedLevel).map(move => move.id));
+      : new Set(getLearnsetMoves(speciesId, expectedLevel, allGen3Moves).map(move => move.id));
     const moveSeen = new Set();
     for (const moveName of set.moves) {
       const moveId = normalizedMoveId(moveName);
@@ -473,9 +474,10 @@ function createOpponentTeamAttempt(facility = 'tower') {
 
     const level = levelFor(facility);
     const requireFourMoves = facility === 'randoms';
-    const set = createSmogonSet(species, level, requireFourMoves) ||
-      createRandomBattleSet(species, usedItems, level, requireFourMoves) ||
-      createGeneratedSet(species, usedItems, level);
+    const allGen3Moves = facility === 'little-cup';
+    const set = createSmogonSet(species, level, requireFourMoves, allGen3Moves) ||
+      createRandomBattleSet(species, usedItems, level, requireFourMoves, allGen3Moves) ||
+      createGeneratedSet(species, usedItems, level, allGen3Moves);
     if (!set) continue;
     set.shiny = Math.random() < 1 / 4096;
     if (set.item) usedItems.add(Dex.toID(set.item));
@@ -493,9 +495,9 @@ function normalizedMoveId(moveName) {
   return id.startsWith('hiddenpower') ? 'hiddenpower' : id;
 }
 
-function normalizeSetMoves(moveOptions, speciesId, level = 50) {
+function normalizeSetMoves(moveOptions, speciesId, level = 50, allGen3Moves = false) {
   if (!Array.isArray(moveOptions)) return null;
-  const learnableIds = new Set(getLearnsetMoves(speciesId, level).map(move => move.id));
+  const learnableIds = new Set(getLearnsetMoves(speciesId, level, allGen3Moves).map(move => move.id));
   const selected = [];
   const selectedIds = new Set();
   for (const moveOption of moveOptions) {
@@ -554,8 +556,8 @@ function generatedStatusPriority(move) {
   return 5;
 }
 
-function createGeneratedSet(species, usedItems, level = 50) {
-  const learnableMoves = getLearnsetMoves(species.id, level) || [];
+function createGeneratedSet(species, usedItems, level = 50, allGen3Moves = false) {
+  const learnableMoves = getLearnsetMoves(species.id, level, allGen3Moves) || [];
   const availableMoves = learnableMoves.filter(isOneTurnFillerMove);
   const moves = [];
   const selectedIds = new Set();
@@ -639,8 +641,8 @@ function createGeneratedSet(species, usedItems, level = 50) {
   return teamValidator.validateTeam([set]) ? null : set;
 }
 
-function chooseFillerMove(set, species, level) {
-  const learnableMoves = getLearnsetMoves(species.id, level) || [];
+function chooseFillerMove(set, species, level, allGen3Moves = false) {
+  const learnableMoves = getLearnsetMoves(species.id, level, allGen3Moves) || [];
   const selectedIds = new Set(set.moves.map(normalizedMoveId));
   const available = learnableMoves.filter(move =>
     !selectedIds.has(normalizedMoveId(move.name)) && isOneTurnFillerMove(move),
@@ -665,17 +667,17 @@ function chooseFillerMove(set, species, level) {
   return strongestFillerMove(available, species)?.name || null;
 }
 
-function fillRandomSetMoves(set, species, level = 50) {
+function fillRandomSetMoves(set, species, level = 50, allGen3Moves = false) {
   if (!Array.isArray(set.moves)) return false;
   while (set.moves.length < 4) {
-    const move = chooseFillerMove(set, species, level);
+    const move = chooseFillerMove(set, species, level, allGen3Moves);
     if (!move) return false;
     set.moves.push(move);
   }
   return set.moves.length === 4;
 }
 
-function normalizeOpponentSet(species, sourceSet, level = 50, requireFourMoves = false) {
+function normalizeOpponentSet(species, sourceSet, level = 50, requireFourMoves = false, allGen3Moves = false) {
   const set = {
     name: '',
     species: species.name,
@@ -685,10 +687,10 @@ function normalizeOpponentSet(species, sourceSet, level = 50, requireFourMoves =
     nature: chooseOption(sourceSet.nature) || 'Serious',
     evs: chooseOption(sourceSet.evs) || {},
     ivs: { ...perfectIvs(), ...(sourceSet.ivs || {}) },
-    moves: normalizeSetMoves(sourceSet.moves, species.id, level),
+    moves: normalizeSetMoves(sourceSet.moves, species.id, level, allGen3Moves),
   };
   if (!set.moves || !set.ivs || Array.isArray(set.ivs)) return null;
-  if (requireFourMoves && !fillRandomSetMoves(set, species, level)) return null;
+  if (requireFourMoves && !fillRandomSetMoves(set, species, level, allGen3Moves)) return null;
   // Resolve Hidden Power: concrete type name + IVs that actually produce it.
   if (!applyHiddenPowerToSet(set, { speciesTypes: species.types })) return null;
   if (Object.values(set.evs).some(value => !Number.isInteger(value) || value < 0 || value > MAX_STAT_EV) ||
@@ -706,11 +708,11 @@ function getSmogonSetOptions(species) {
     .filter(set => set && typeof set === 'object' && Array.isArray(set.moves));
 }
 
-function createSmogonSet(species, level = 50, requireFourMoves = false) {
-  const cacheKey = `${species.id}:${level}:${requireFourMoves}`;
+function createSmogonSet(species, level = 50, requireFourMoves = false, allGen3Moves = false) {
+  const cacheKey = `${species.id}:${level}:${requireFourMoves}:${allGen3Moves}`;
   if (!usableSmogonSetsCache.has(cacheKey)) {
     const usableSets = getSmogonSetOptions(species)
-      .map(set => normalizeOpponentSet(species, set, level, requireFourMoves))
+      .map(set => normalizeOpponentSet(species, set, level, requireFourMoves, allGen3Moves))
       .filter(Boolean);
     usableSmogonSetsCache.set(cacheKey, usableSets);
   }
@@ -718,9 +720,9 @@ function createSmogonSet(species, level = 50, requireFourMoves = false) {
   return usableSets.length ? pickRandom(usableSets) : null;
 }
 
-function createRandomBattleSet(species, usedItems, level = 50, requireFourMoves = false) {
+function createRandomBattleSet(species, usedItems, level = 50, requireFourMoves = false, allGen3Moves = false) {
   const randomSpecies = randomBattleSets[species.id];
-  const learnableIds = new Set(getLearnsetMoves(species.id, level).map(move => move.id));
+  const learnableIds = new Set(getLearnsetMoves(species.id, level, allGen3Moves).map(move => move.id));
   const options = (randomSpecies?.sets || [])
     .map(randomSet => {
       const moves = [...new Set((randomSet.movepool || [])
@@ -748,7 +750,7 @@ function createRandomBattleSet(species, usedItems, level = 50, requireFourMoves 
         ivs: perfectIvs(),
         moves: selectedMoves,
       };
-      if (requireFourMoves && !fillRandomSetMoves(set, species, level)) return null;
+      if (requireFourMoves && !fillRandomSetMoves(set, species, level, allGen3Moves)) return null;
       if (!applyHiddenPowerToSet(set, { speciesTypes: species.types, randomizeGeneric: true })) return null;
       return teamValidator.validateTeam([set]) ? null : set;
     })
@@ -1388,7 +1390,8 @@ async function handleApi(request, response, url) {
     const speciesId = Dex.toID(url.searchParams.get('species') || '');
     const requestedLevel = Number(url.searchParams.get('level'));
     const level = BATTLE_LEVELS.includes(requestedLevel) ? requestedLevel : levelFor('tower');
-    const learnableMoves = getLearnsetMoves(speciesId, level);
+    const allGen3Moves = url.searchParams.get('allGen3Moves') === 'true';
+    const learnableMoves = getLearnsetMoves(speciesId, level, allGen3Moves);
     if (!learnableMoves) {
       sendJson(response, 404, { error: 'Choose a Generation 3 Pokémon first.' });
       return;
@@ -1399,6 +1402,7 @@ async function handleApi(request, response, url) {
 
   if (request.method === 'GET' && url.pathname === '/api/species-filter') {
     const moveId = Dex.toID(url.searchParams.get('move') || '');
+    const allGen3Moves = url.searchParams.get('allGen3Moves') === 'true';
     if (!moveId) {
       sendJson(response, 200, { speciesIds: speciesList.map(species => species.id) });
       return;
@@ -1407,13 +1411,14 @@ async function handleApi(request, response, url) {
       sendJson(response, 400, { error: 'Choose a Generation 3 move.' });
       return;
     }
-    if (!speciesByMoveCache.has(moveId)) {
+    const cacheKey = `${moveId}:${allGen3Moves}`;
+    if (!speciesByMoveCache.has(cacheKey)) {
       const matchingSpecies = speciesList
-        .filter(species => getLearnsetMoves(species.id)?.some(move => move.id === moveId))
+        .filter(species => getLearnsetMoves(species.id, 50, allGen3Moves)?.some(move => move.id === moveId))
         .map(species => species.id);
-      speciesByMoveCache.set(moveId, matchingSpecies);
+      speciesByMoveCache.set(cacheKey, matchingSpecies);
     }
-    sendJson(response, 200, { speciesIds: speciesByMoveCache.get(moveId) });
+    sendJson(response, 200, { speciesIds: speciesByMoveCache.get(cacheKey) });
     return;
   }
 
