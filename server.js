@@ -885,6 +885,20 @@ function availableActions(side) {
 
 function battleState(entry) {
   const { battle } = entry;
+  for (const line of battle.log) {
+    const parts = line.split('|');
+    const command = parts[1];
+    const ident = parts[2] || '';
+    if (!['switch', 'drag', 'replace'].includes(command) || !/^p2[a-z]?:/i.test(ident)) continue;
+    const name = ident.replace(/^p2[a-z]?:\s*/i, '');
+    const speciesId = Dex.toID((parts[3] || '').split(',')[0]);
+    const speciesMatches = battle.p2.pokemon.filter(pokemon => pokemon.species.id === speciesId);
+    const pokemon = speciesMatches.find(candidate => Dex.toID(candidate.name) === Dex.toID(name)) ||
+      (speciesMatches.length === 1 ? speciesMatches[0] : null) ||
+      battle.p2.pokemon.find(candidate => Dex.toID(candidate.name) === Dex.toID(name));
+    if (!pokemon) throw new Error(`Could not resolve opponent switch event: ${line}`);
+    entry.revealedOpponentPokemon.add(pokemon);
+  }
   for (const pokemon of battle.p2.pokemon) {
     if (pokemon.isActive || pokemon.fainted || pokemon.hp < pokemon.maxhp || pokemon.status) {
       entry.revealedOpponentPokemon.add(pokemon);

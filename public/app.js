@@ -2333,9 +2333,10 @@ function getBattleLine(raw, hpChangePercent = null) {
     case 'move':
       return event(`${sideActor(parts[2])} used ${parts[3]}!`, '');
     case 'switch':
-    case 'drag':
     case 'replace':
       return event(`${actor(parts[2])} was sent out!`);
+    case 'drag':
+      return event(`${actor(parts[2])} was dragged out!`);
     case '-damage': {
       const target = sideActor(parts[2]);
       const amount = hpChangePercent === null ? '' : ` (${hpChangePercent}%)`;
@@ -3041,8 +3042,11 @@ async function appendBattleLogEvents(lines, battle, transitions, previousBattle,
       const side = sidePrefix === 'player' ? battle.player : battle.opponent;
       const switchSpecies = toId((parts[3] || '').split(',')[0]);
       const switchIdent = toId(ident.replace(/^p[12][a-z]?:\s*/i, ''));
-      const entrant = side.team.find(mon => toId(mon.name) === switchIdent) ||
-        side.team.find(mon => toId(mon.species) === switchSpecies) ||
+      const speciesMatches = side.team.filter(mon => toId(mon.species) === switchSpecies);
+      const entrant = speciesMatches.find(mon => toId(mon.name) === switchIdent) ||
+        (speciesMatches.length === 1 ? speciesMatches[0] : null) ||
+        side.team.find(mon => toId(mon.name) === switchIdent) ||
+        speciesMatches[0] ||
         activePokemon(side, { includeFallback: sidePrefix === 'player' });
       let visual = null;
       if (entrant) {
