@@ -1327,6 +1327,56 @@ function settleOpponentChoices(entry) {
 }
 
 async function handleApi(request, response, url) {
+  if (request.method === 'POST' && url.pathname === '/api/team-import') {
+    const payload = await readJson(request);
+    if (typeof payload?.text !== 'string' || payload.text.length > 20_000) {
+      sendJson(response, 400, { error: 'Paste a team text of at most 20,000 characters.' });
+      return;
+    }
+    const facility = facilityOrDefault(payload.facility);
+    let team;
+    try {
+      team = Showdown.Teams.import(payload.text);
+    } catch (error) {
+      sendJson(response, 400, { error: `Could not parse team text: ${error.message}` });
+      return;
+    }
+    if (!Array.isArray(team)) {
+      sendJson(response, 400, { error: 'Could not parse team text. Use Pokémon Showdown import/export format.' });
+      return;
+    }
+    for (const set of team) {
+      set.level = levelFor(facility);
+      set.nature ||= 'Serious';
+      set.name ||= '';
+      set.item ||= '';
+      const species = speciesById.get(Dex.toID(set.species));
+      if (species) set.ability ||= species.abilities[0];
+      if (!Array.isArray(set.moves) || !applyHiddenPowerToSet(set)) {
+        sendJson(response, 400, { error: `${set.species} has an invalid Hidden Power type.` });
+        return;
+      }
+    }
+    const problem = validateTeam(team, facility);
+    if (problem) {
+      sendJson(response, 400, { error: problem });
+      return;
+    }
+    sendJson(response, 200, { team });
+    return;
+  }
+
+  if (request.method === 'POST' && url.pathname === '/api/team-export') {
+    const payload = await readJson(request);
+    if (!Array.isArray(payload?.team) || payload.team.length > 6 ||
+      payload.team.some(set => !set || typeof set.species !== 'string' || !Array.isArray(set.moves))) {
+      sendJson(response, 400, { error: 'Choose a valid team to export.' });
+      return;
+    }
+    sendJson(response, 200, { text: Showdown.Teams.export(payload.team) });
+    return;
+  }
+
   if (request.method === 'GET' && url.pathname === '/api/dex') {
     sendJson(response, 200, {
       species: speciesList, items, abilities, moves, natures, types: gen3Types, typeChart,

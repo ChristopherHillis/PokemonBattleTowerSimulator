@@ -180,6 +180,7 @@ const state = {
   team: [],
   teamBank: null,
   selectedTeam: 0,
+  teamTextVisible: false,
   facility: initialFacility,
   selected: 0,
   battle: null,
@@ -197,6 +198,8 @@ const state = {
 const $ = selector => document.querySelector(selector);
 const rosterList = $('#roster-list');
 const toast = $('#toast');
+let teamTextRefreshTimeout = null;
+let teamTextRefreshRevision = 0;
 
 async function api(url, options = {}) {
   const response = await fetch(url, {
@@ -206,6 +209,27 @@ async function api(url, options = {}) {
   const result = await response.json();
   if (!response.ok) throw new Error(result.error || `Request failed (${response.status}).`);
   return result;
+}
+
+function refreshTeamText() {
+  clearTimeout(teamTextRefreshTimeout);
+  const revision = ++teamTextRefreshRevision;
+  $('#team-text-status').textContent = '';
+  $('#team-text-status').classList.remove('error');
+  teamTextRefreshTimeout = setTimeout(async () => {
+    try {
+      const { text } = await api('/api/team-export', {
+        method: 'POST',
+        body: JSON.stringify({ team: state.team }),
+      });
+      if (revision !== teamTextRefreshRevision) return;
+      $('#team-text').value = text;
+    } catch (error) {
+      if (revision !== teamTextRefreshRevision) return;
+      $('#team-text-status').textContent = `Could not update team text: ${error.message}`;
+      $('#team-text-status').classList.add('error');
+    }
+  }, 100);
 }
 
 function clone(value) {
@@ -459,6 +483,7 @@ function saveTeamBank() {
   } catch {
     showToast('Your browser could not save your teams. Changes may be lost when you leave this page.');
   }
+  refreshTeamText();
 }
 
 function renderRoster() {
@@ -550,6 +575,14 @@ function renderRoster() {
   $('#add-pokemon').hidden = state.team.length >= MAX_TEAM_SIZE;
   $('#start-battle').disabled = state.busy || (!isGeneratedTeamFacility(state.facility) && state.team.length === 0);
   saveTeamBank();
+}
+
+function setTeamTextVisible(visible) {
+  state.teamTextVisible = visible;
+  $('#team-text-view').hidden = !visible;
+  const toggle = $('#team-view-toggle');
+  toggle.textContent = visible ? 'HIDE' : 'IMPORT/EXPORT TEAM';
+  toggle.setAttribute('aria-expanded', String(visible));
 }
 
 function option(value, label, selected) {
@@ -1167,6 +1200,35 @@ function bindEditorEvents() {
   document.querySelectorAll('.team-select-button').forEach(button => button.addEventListener('click', () => {
     selectTeam(Number(button.dataset.teamIndex)).catch(error => showToast(error.message));
   }));
+  $('#team-view-toggle').addEventListener('click', () => setTeamTextVisible(!state.teamTextVisible));
+  $('#team-text').addEventListener('input', () => {
+    clearTimeout(teamTextRefreshTimeout);
+    teamTextRefreshRevision += 1;
+  });
+  $('#save-team-text').addEventListener('click', async event => {
+    const button = event.currentTarget;
+    const status = $('#team-text-status');
+    button.disabled = true;
+    status.textContent = '';
+    status.classList.remove('error');
+    try {
+      const { team } = await api('/api/team-import', {
+        method: 'POST',
+        body: JSON.stringify({ text: $('#team-text').value, facility: state.facility }),
+      });
+      state.team = ensureTeamDefaults(team);
+      state.selected = 0;
+      saveTeamBank();
+      renderRoster();
+      await renderEditor();
+      status.textContent = `Saved ${team.length} Pokémon to Team ${state.selectedTeam + 1}.`;
+    } catch (error) {
+      status.textContent = error.message;
+      status.classList.add('error');
+    } finally {
+      button.disabled = false;
+    }
+  });
   $('#team-name-input').addEventListener('input', event => {
     if (!state.teamBank) return;
     const value = event.target.value.slice(0, 24);
@@ -3397,6 +3459,7 @@ async function initialTeamFor(facility) {
 
 async function changeFacility(facility) {
   const previousFacility = state.facility;
+  if (previousFacility !== facility) setTeamTextVisible(false);
   if (previousFacility !== facility && state.teamBank) saveTeamBank();
   if (facility !== previousFacility) {
     state.save = loadSave(facility); // each facility has its own floor, team and history

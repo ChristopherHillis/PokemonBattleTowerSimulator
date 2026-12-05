@@ -165,12 +165,25 @@ h1 em { color: var(--acid); font-weight: 500; font-style: normal; }
   .roster-item::before { content: none; }
 }
 .roster-panel { display: flex; flex-direction: column; }
+.roster-panel > #team-roster-view { display: flex; flex: 1; flex-direction: column; }
 .panel-topline { min-height: 69px; padding: 17px 19px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid rgba(134, 154, 165, .13); }
 .panel-topline h2 { margin: 5px 0 0; font: 600 13px var(--display); letter-spacing: .1em; }
 .panel-topline h2 span { color: var(--acid); }
+.team-view-toggle { align-self: flex-start; margin: 0 18px 10px; padding: 7px 9px; border: 1px solid rgba(112,196,237,.32); background: rgba(112,196,237,.07); color: #a4d9f1; font: 8px var(--mono); letter-spacing: .04em; cursor: pointer; }
+.team-view-toggle:hover { border-color: var(--blue); background: rgba(112,196,237,.14); }
+.team-view-toggle:disabled, .team-text-save:disabled { opacity: .55; cursor: wait; }
 .section-index { font-size: 9px; color: #859395; }
 .count-tag { color: var(--acid); font: 15px var(--mono); }
 .count-tag b { color: #75818b; font-size: 10px; font-weight: 400; }
+.team-text-view { display: grid; gap: 10px; padding: 0 14px 14px; }
+.team-text-view[hidden] { display: none; }
+.team-text-view > label { color: #9ba9ad; font: 8px var(--mono); letter-spacing: .06em; }
+.team-text-view textarea { box-sizing: border-box; width: 100%; min-height: 330px; resize: vertical; padding: 11px; border: 1px solid #35434d; background: #111a22; color: #dce5df; font: 10px/1.55 var(--mono); tab-size: 2; }
+.team-text-view textarea::placeholder { color: #677580; }
+.team-text-save { min-width: 0; min-height: 34px; padding: 6px; border: 1px solid rgba(134,154,165,.22); background: #192630; color: #aab5b0; font: 8px var(--mono); cursor: pointer; }
+.team-text-save:hover { border-color: rgba(196,238,118,.55); background: rgba(196,238,118,.1); color: var(--acid); }
+#team-text-status { min-height: 18px; margin: 0; color: #a5c987; font: 9px/1.4 var(--sans); }
+#team-text-status.error { color: var(--coral); }
 .team-selector { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; padding: 9px 9px 0; }
 .team-name-field { display: flex; align-items: center; gap: 9px; padding: 9px 12px 0; color: #84919b; font: 8px var(--mono); letter-spacing: .08em; }
 .team-name-field input { min-width: 0; flex: 1; height: 30px; padding: 0 8px; border: 1px solid #35434d; background: #151f28; color: #e1e9e5; font: 10px var(--sans); letter-spacing: normal; }

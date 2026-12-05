@@ -52,7 +52,7 @@
       </section>
       <div class="page-heading">
         <div>
-          <div class="eyebrow"><span>01</span> TRAINER PREPARATION</div>
+          <div class="eyebrow"> TRAINER PREPARATION</div>
           <h1>Build your <em>team</em></h1>
           <p class="heading-copy">Build a team of up to six Pokémon before stepping onto the floor.</p>
         </div>
@@ -66,21 +66,35 @@
             </div>
             <span id="team-count" class="count-tag">06 <b>/ 06</b></span>
           </div>
-          <label class="team-name-field" for="team-name-input">
-            <span>TEAM NAME</span>
-            <input id="team-name-input" type="text" maxlength="24" placeholder="Optional custom name" autocomplete="off">
-          </label>
-          <div class="team-selector" role="group" aria-label="Select team">
-            <button type="button" class="team-select-button active" data-team-index="0" aria-pressed="true">TEAM 1</button>
-            <button type="button" class="team-select-button" data-team-index="1" aria-pressed="false">TEAM 2</button>
-            <button type="button" class="team-select-button" data-team-index="2" aria-pressed="false">TEAM 3</button>
-            <button type="button" class="team-select-button" data-team-index="3" aria-pressed="false">TEAM 4</button>
-          </div>
-          <div id="roster-list" class="roster-list" aria-label="Team roster"></div>
-          <button id="add-pokemon" class="add-pokemon-button" type="button">ADD POKÉMON <span>+</span></button>
-          <div class="roster-footer">
-            <span class="roster-footer-icon">✳</span>
-            <span>TEAM RULES<span><span id="team-rule-level">LEVEL 50</span> · <span id="team-rule-facility">SINGLES</span> · UP TO 6 POKÉMON</span></span>
+          <div id="team-roster-view">
+            <label class="team-name-field" for="team-name-input">
+              <span>TEAM NAME</span>
+              <input id="team-name-input" type="text" maxlength="24" placeholder="Optional custom name"
+                autocomplete="off">
+            </label>
+            <div class="team-selector" role="group" aria-label="Select team">
+              <button type="button" class="team-select-button active" data-team-index="0" aria-pressed="true">TEAM
+                1</button>
+              <button type="button" class="team-select-button" data-team-index="1" aria-pressed="false">TEAM 2</button>
+              <button type="button" class="team-select-button" data-team-index="2" aria-pressed="false">TEAM 3</button>
+              <button type="button" class="team-select-button" data-team-index="3" aria-pressed="false">TEAM 4</button>
+            </div>
+            <div id="roster-list" class="roster-list" aria-label="Team roster"></div>
+            <button id="add-pokemon" class="add-pokemon-button" type="button">ADD POKÉMON <span>+</span></button>
+            <button id="team-view-toggle" class="team-view-toggle" type="button" aria-expanded="false"
+              aria-controls="team-text-view">SHOW TEAM TEXT</button>
+            <section id="team-text-view" class="team-text-view" aria-label="Team text editor" hidden>
+
+              <textarea id="team-text" spellcheck="false"
+                placeholder="Showdown-format team text appears here as you edit your team."></textarea>
+              <button id="save-team-text" class="team-text-save" type="button">SAVE TEAM</button>
+              <p id="team-text-status" role="status" aria-live="polite"></p>
+            </section>
+            <div class="roster-footer">
+              <span class="roster-footer-icon">✳</span>
+              <span>TEAM RULES<span><span id="team-rule-level">LEVEL 50</span> · <span
+                    id="team-rule-facility">SINGLES</span> · UP TO 6 POKÉMON</span></span>
+            </div>
           </div>
         </aside>
 
@@ -91,7 +105,8 @@
             </div>
             <div class="editor-top-actions">
               <span class="level-lock"><span>LV.</span> <b id="editor-level">50</b></span>
-              <button id="sample-team" class="text-button" type="button" title="Restore this facility's default team">RESET TEAM
+              <button id="sample-team" class="text-button" type="button"
+                title="Restore this facility's default team">RESET TEAM
                 <span>↺</span></button>
             </div>
           </div>
@@ -102,8 +117,7 @@
                 <div class="species-picker">
                   <input id="species-search" class="text-control" type="search"
                     placeholder="Search Pokémon by name or number" autocomplete="off" role="combobox"
-                    aria-label="Search Pokémon by name or number"
-                    aria-controls="species-options" aria-expanded="true">
+                    aria-label="Search Pokémon by name or number" aria-controls="species-options" aria-expanded="true">
                   <div class="species-filter-grid">
                     <select id="species-type-filter" class="select-control" aria-label="Filter by type"></select>
                     <select id="species-move-filter" class="select-control" aria-label="Filter by move"></select>
@@ -147,8 +161,8 @@
                   <div id="item-select-menu" class="item-select-menu" hidden>
                     <input id="item-search" class="text-control item-search" type="search" placeholder="Search items"
                       aria-label="Search held items" autocomplete="off">
-                    <div id="item-select-options" class="item-select-options" role="listbox"
-                      aria-label="Held items"></div>
+                    <div id="item-select-options" class="item-select-options" role="listbox" aria-label="Held items">
+                    </div>
                   </div>
                   <select id="item-select" hidden aria-hidden="true" tabindex="-1"></select>
                 </div>
@@ -334,7 +348,8 @@
       </div>
     </div>
     <p id="continue-run-description" class="leave-description">Your last completed battle saved Floor
-      <b id="saved-run-floor">1</b> and your team. Continue to battle, or close this run and return to the team builder.</p>
+      <b id="saved-run-floor">1</b> and your team. Continue to battle, or close this run and return to the team builder.
+    </p>
     <div class="leave-actions">
       <button id="close-saved-run" class="settings-button" type="button">CLOSE RUN</button>
       <button id="continue-saved-run" class="primary-button" type="button">CONTINUE RUN</button>
