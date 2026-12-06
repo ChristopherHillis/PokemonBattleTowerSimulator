@@ -159,13 +159,16 @@ export const moveDisplayName = move => {
 };
 
 // ---- Forme sprites -------------------------------------------------------------------
-// The local Gen 5 animation bundle includes only the base Castform and Deoxys sprites.
+// Castform formes share one sprite; Deoxys has local form-specific animation sprites.
 export const SPRITE_FORME_BASES = {
     castformsunny: 'castform', castformrainy: 'castform', castformsnowy: 'castform',
     deoxysattack: 'deoxys', deoxysdefense: 'deoxys', deoxysspeed: 'deoxys',
 };
+const SPRITE_FORME_FILES = {
+    deoxysattack: 'deoxys-attack', deoxysdefense: 'deoxys-defense', deoxysspeed: 'deoxys-speed',
+};
 export function spriteFileId(speciesId) {
-    return SPRITE_FORME_BASES[speciesId] || speciesId;
+    return SPRITE_FORME_FILES[speciesId] || SPRITE_FORME_BASES[speciesId] || speciesId;
 }
 // Every sprite URL to try, best first: [shiny form, shiny base, form, base]. isBack picks the back sprites.
 export function spriteSources(species, { shiny = false, isBack = false } = {}) {

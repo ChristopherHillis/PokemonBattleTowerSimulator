@@ -87,6 +87,21 @@ const items = dex.items.all()
     shortDesc: item.shortDesc,
     desc: item.desc,
   }));
+const teamBuilderItems = dex.items.all()
+  .filter(item => item.exists && item.gen <= 3 && !item.isNonstandard)
+  .filter(item => item.id === 'quickclaw' || Object.entries(item).some(([key, value]) =>
+    key.startsWith('on') &&
+    !['onDrive', 'onMemory', 'onPlate', 'onTakeItem'].includes(key) &&
+    typeof value === 'function',
+  ))
+  .sort((a, b) => a.name.localeCompare(b.name))
+  .map(item => ({
+    id: item.id,
+    name: item.name,
+    num: item.num,
+    shortDesc: item.shortDesc,
+    desc: item.desc,
+  }));
 const abilities = [...new Set(speciesList.flatMap(species => species.abilities))]
   .map(id => dex.abilities.get(id))
   .filter(ability => ability.exists)
@@ -1381,7 +1396,7 @@ async function handleApi(request, response, url) {
 
   if (request.method === 'GET' && url.pathname === '/api/dex') {
     sendJson(response, 200, {
-      species: speciesList, items, abilities, moves, natures, types: gen3Types, typeChart,
+      species: speciesList, items: teamBuilderItems, abilities, moves, natures, types: gen3Types, typeChart,
     });
     return;
   }
