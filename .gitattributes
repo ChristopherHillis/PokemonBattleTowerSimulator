@@ -1,2 +1,5 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# Generated AI worker bundle (npm run build:ai): keep byte-for-byte, never convert line endings
+public/vendor/ai/** -text -diff linguist-generated

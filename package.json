@@ -5,9 +5,13 @@
   "type": "module",
   "scripts": {
     "dev": "node server.js",
-    "start": "node server.js"
+    "start": "node server.js",
+    "build:ai": "node scripts/build-ai-worker.mjs"
   },
   "dependencies": {
     "pokemon-showdown": "^0.11.10"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
   }
 }

@@ -16,3 +16,8 @@ jobs:
       - run: npm ci
       - run: node --check server.js
       - run: node --check public/app.js
+      - run: node --check ai/search-ai.js
+      - run: node --check ai/heuristic-ai.js
+      # The committed browser AI bundle must match the sources it is built from.
+      - run: npm run build:ai
+      - run: git diff --exit-code -- public/vendor/ai/search-worker.js

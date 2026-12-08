@@ -1,12 +1,12 @@
-import { playShowdownMove, playShowdownPrepare } from './showdown-animations.js?v=0.4.5';
+import { playShowdownMove, playShowdownPrepare, positionSideWalls, renderSideWalls } from './showdown-animations.js?v=0.4.8';
 // Facilities, stats, Hidden Power, hazards, volatile effects and sprite names live in ONE module that the
 // server also imports, so the page and the server can never disagree.
 import {
   BATTLE_LEVELS, FACILITIES, FACILITY_INFO, FIELD_EFFECTS, HP_TYPE_ORDER, MAX_IV, STAGE_STATS, STATS,
   STAT_KEYS, effectId, effectName, facilityOrDefault, getHiddenPower, hiddenPowerIvsFor, isGeneratedTeamFacility,
-  hiddenPowerTypeOfMove, levelFor, perfectIvs, spriteSources, statFloatLabel, statName, VOLATILE_EFFECTS,
+  hiddenPowerTypeOfMove, levelFor, perfectIvs, spriteSources, statFloatLabel, statName, VOLATILE_EFFECTS, isVolatileActive, volatileChange, volatileChip, batonPassVolatiles,
   VOLATILE_IDS, moveDisplayName, MAX_STAT_EV, MAX_TOTAL_EV, gen3Stat, modifiedSpeed, speedRange,
-} from './battle-data.js?v=3';
+} from './battle-data.js?v=5';
 
 const TYPE_COLORS = {
   Normal: '#a9a58f', Fire: '#f08c62', Water: '#6caee9', Electric: '#e5c650',
@@ -177,6 +177,8 @@ const state = {
   learnsets: new Map(),
   speciesByMove: new Map(),
   speciesFilterRequest: 0,
+  speciesFilters: [], // [{ kind: 'type' | 'move' | 'ability', id, name }]
+  speciesFilterCatalog: null,
   team: [],
   teamBank: null,
   selectedTeam: 0,
@@ -603,17 +605,128 @@ async function loadLearnset(species, level = levelFor('tower'), allGen3Moves = f
   return result.moves;
 }
 
+// ---- Species search (Showdown teambuilder style) ----------------------------------------------
+// One search box: text matches Pokémon by name or number, and also offers "Type", "Move" and
+// "Ability" filters. Picked filters become removable chips; a Pokémon must match all of them.
+const SPECIES_FILTER_KINDS = { type: 'TYPE', move: 'MOVE', ability: 'ABILITY' };
+const speciesFilterKey = filter => `${filter.kind}:${filter.id}`;
+const moveLearnersKey = moveId => `${moveId}:${state.facility === 'little-cup'}`;
+
+function speciesFilterCatalog() {
+  if (state.speciesFilterCatalog) return state.speciesFilterCatalog;
+  const named = names => [...new Set(names)].sort((a, b) => a.localeCompare(b)).map(name => ({ id: toId(name), name }));
+  state.speciesFilterCatalog = {
+    type: named(state.dex.species.flatMap(species => species.types)),
+    move: state.dex.moves.filter(move => move.id !== 'hiddenpower').map(move => ({ id: move.id, name: move.name, type: move.type })),
+    ability: named(state.dex.species.flatMap(species => species.abilities || [])),
+  };
+  return state.speciesFilterCatalog;
+}
+
+function speciesFilterSuggestions(query) {
+  const text = toId(query);
+  if (!text) return [];
+  const active = new Set(state.speciesFilters.map(speciesFilterKey));
+  const catalog = speciesFilterCatalog();
+  const limits = { type: 3, move: 6, ability: 4 };
+  return Object.keys(SPECIES_FILTER_KINDS).flatMap(kind => catalog[kind]
+    .filter(entry => toId(entry.name).includes(text) && !active.has(`${kind}:${entry.id}`))
+    .sort((a, b) => Number(!toId(a.name).startsWith(text)) - Number(!toId(b.name).startsWith(text)) ||
+      Number(toId(a.name) !== text) - Number(toId(b.name) !== text))
+    .slice(0, limits[kind])
+    .map(entry => ({ kind, ...entry })));
+}
+
+function addSpeciesFilter(filter) {
+  if (state.speciesFilters.some(active => speciesFilterKey(active) === speciesFilterKey(filter))) return;
+  state.speciesFilters.push(filter);
+  $('#species-search').value = '';
+  refreshSpeciesOptions().catch(error => showToast(error.message));
+}
+
+function removeSpeciesFilter(index) {
+  state.speciesFilters.splice(index, 1);
+  refreshSpeciesOptions().catch(error => showToast(error.message));
+}
+
+function resetSpeciesSearch() {
+  state.speciesFilters = [];
+  $('#species-search').value = '';
+}
+
+function renderSpeciesFilterChips() {
+  const container = $('#species-filter-chips');
+  container.hidden = !state.speciesFilters.length;
+  container.replaceChildren(...state.speciesFilters.map((filter, index) => {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = `species-filter-chip filter-${filter.kind}`;
+    chip.title = `Remove the ${filter.kind} filter`;
+    chip.setAttribute('aria-label', `Remove filter ${SPECIES_FILTER_KINDS[filter.kind]} ${filter.name}`);
+    const kind = document.createElement('span');
+    kind.className = 'species-filter-kind';
+    kind.textContent = SPECIES_FILTER_KINDS[filter.kind];
+    const name = document.createElement('span');
+    name.textContent = filter.name;
+    const color = filter.kind === 'type' ? TYPE_COLORS[filter.name] : filter.kind === 'move' ? TYPE_COLORS[filter.type] : '';
+    if (color) name.style.color = color;
+    const close = document.createElement('span');
+    close.className = 'species-filter-remove';
+    close.textContent = '×';
+    chip.append(kind, name, close);
+    chip.addEventListener('click', () => { removeSpeciesFilter(index); $('#species-search').focus(); });
+    return chip;
+  }));
+}
+
+function makeSpeciesFilterSuggestion(filter) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'species-filter-suggestion';
+  button.dataset.name = filter.name;
+  button.setAttribute('role', 'option');
+  button.setAttribute('aria-selected', 'false');
+  const kind = document.createElement('span');
+  kind.className = 'species-filter-kind';
+  kind.textContent = SPECIES_FILTER_KINDS[filter.kind];
+  const name = filter.kind === 'type' ? makeTypeChip(filter.name) : document.createElement('span');
+  if (filter.kind !== 'type') {
+    name.className = 'species-filter-name';
+    name.textContent = filter.name;
+  }
+  const hint = document.createElement('span');
+  hint.className = 'species-filter-hint';
+  hint.textContent = filter.kind === 'move' && filter.type ? `${filter.type.toUpperCase()} · ADD FILTER` : 'ADD FILTER';
+  button.append(kind, name, hint);
+  button.addEventListener('click', () => { addSpeciesFilter(filter); $('#species-search').focus(); });
+  return button;
+}
+
+function handleSpeciesSearchKey(event) {
+  const input = event.currentTarget;
+  if (event.key === 'Backspace' && !input.value && state.speciesFilters.length) {
+    event.preventDefault();
+    removeSpeciesFilter(state.speciesFilters.length - 1);
+  } else if (event.key === 'Enter') {
+    // Enter takes the best match: a filter named exactly what was typed, then a Pokémon whose name
+    // starts with it, then the first offered filter, then the first Pokémon.
+    const text = toId(input.value);
+    const options = $('#species-options');
+    const suggestions = [...options.querySelectorAll('.species-filter-suggestion')];
+    const pokemon = [...options.querySelectorAll('.species-option')];
+    const best = suggestions.find(button => toId(button.dataset.name) === text) ||
+      (text && pokemon.find(button => toId(button.dataset.name).startsWith(text))) ||
+      suggestions[0] || pokemon[0];
+    if (best) { event.preventDefault(); best.click(); }
+  } else if (event.key === 'Escape' && (input.value || state.speciesFilters.length)) {
+    event.preventDefault();
+    resetSpeciesSearch();
+    renderSpeciesOptions();
+  }
+}
+
 function populateSpeciesPicker() {
-  const typeSelect = $('#species-type-filter');
-  typeSelect.replaceChildren(option('', 'All types', ''));
-  const speciesTypes = [...new Set(state.dex.species.flatMap(species => species.types))]
-    .sort((a, b) => a.localeCompare(b));
-  typeSelect.append(...speciesTypes.map(type => option(type, type, '')));
-
-  const moveSelect = $('#species-move-filter');
-  moveSelect.replaceChildren(option('', 'Any move', ''));
-  moveSelect.append(...state.dex.moves.filter(move => move.id !== 'hiddenpower').map(move => option(move.id, move.name, '')));
-
+  state.speciesFilterCatalog = null;
   const statSelect = $('#species-sort-stat');
   statSelect.replaceChildren(option('name', 'Sort: Name', 'name'));
   statSelect.append(...STATS.map(([stat, label]) => option(stat, `Sort: ${label}`, 'name')));
@@ -627,65 +740,58 @@ function populateSpeciesPicker() {
 
 async function refreshSpeciesOptions() {
   const requestId = ++state.speciesFilterRequest;
-  const moveId = $('#species-move-filter').value;
   const allGen3Moves = state.facility === 'little-cup';
-  const cacheKey = `${moveId}:${allGen3Moves}`;
-  if (moveId && !state.speciesByMove.has(cacheKey)) {
+  const missing = state.speciesFilters
+    .filter(filter => filter.kind === 'move' && !state.speciesByMove.has(moveLearnersKey(filter.id)));
+  if (missing.length) {
+    renderSpeciesFilterChips();
     $('#species-results-note').textContent = 'Finding Pokémon that can learn this move…';
     try {
-      const result = await api(
-        `/api/species-filter?move=${encodeURIComponent(moveId)}&allGen3Moves=${allGen3Moves}`,
-      );
-      state.speciesByMove.set(cacheKey, new Set(result.speciesIds));
+      await Promise.all(missing.map(async filter => {
+        const result = await api(
+          `/api/species-filter?move=${encodeURIComponent(filter.id)}&allGen3Moves=${allGen3Moves}`,
+        );
+        state.speciesByMove.set(moveLearnersKey(filter.id), new Set(result.speciesIds));
+      }));
     } catch (error) {
-      if (requestId === state.speciesFilterRequest) showToast(error.message);
-      return;
+      if (requestId !== state.speciesFilterRequest) return;
+      showToast(error.message);
+      // Drop the move filters that could not load, so the list does not wait on them forever.
+      state.speciesFilters = state.speciesFilters
+        .filter(filter => filter.kind !== 'move' || state.speciesByMove.has(moveLearnersKey(filter.id)));
     }
   }
   if (requestId === state.speciesFilterRequest) renderSpeciesOptions();
 }
 
-const LITTLE_CUP_EXTRA_ALLOWED = new Set([
-  'Abra',
-  'Magnemite',
-  'Aipom',
-  'Cutiefly',
-  'Drifloon',
-  'Gligar',
-  'Gothita',
-  'Meditite',
-  'Misdreavus',
-  'Murkrow',
-  'Porygon',
-  'Scyther',
-  'Sneasel',
-  'Tangela',
-  'Trapinch',
-  'Vulpix',
-  'Wingull',
-  'Yanma',
-].map(toId));
-
+// Decided server-side (Showdown's Little Cup rule plus the allowed exceptions).
 function isLittleCupEligible(species) {
-  return Boolean(species) && (species.tier === 'LC' || LITTLE_CUP_EXTRA_ALLOWED.has(species.id));
+  return Boolean(species?.littleCup);
 }
 
 function renderSpeciesOptions() {
   const query = $('#species-search').value.trim().toLowerCase();
-  const type = $('#species-type-filter').value;
-  const moveId = $('#species-move-filter').value;
   const sortStat = $('#species-sort-stat').value;
   const direction = $('#species-sort-direction').value === 'desc' ? -1 : 1;
-  const cacheKey = `${moveId}:${state.facility === 'little-cup'}`;
-  const moveMatches = moveId ? state.speciesByMove.get(cacheKey) : null;
+  // A move filter whose learners are not loaded yet (e.g. after switching facility) loads first.
+  if (state.speciesFilters.some(filter => filter.kind === 'move' && !state.speciesByMove.has(moveLearnersKey(filter.id)))) {
+    refreshSpeciesOptions().catch(error => showToast(error.message));
+    return;
+  }
+  const filterTests = state.speciesFilters.map(filter => {
+    if (filter.kind === 'type') return species => species.types.includes(filter.name);
+    if (filter.kind === 'ability') return species => (species.abilities || []).includes(filter.name);
+    const learners = state.speciesByMove.get(moveLearnersKey(filter.id));
+    return species => learners.has(species.id);
+  });
+  const queryId = toId(query);
   const speciesOptions = state.dex.species.filter(species => {
     if (state.facility === 'little-cup' && !isLittleCupEligible(species)) return false;
     const matchesSearch = !query ||
       species.name.toLowerCase().includes(query) ||
+      (queryId && toId(species.name).includes(queryId)) ||
       String(species.num).includes(query.replace(/^#/, ''));
-    return matchesSearch &&
-      (!type || species.types.includes(type)) &&
-      (!moveMatches || moveMatches.has(species.id));
+    return matchesSearch && filterTests.every(test => test(species));
   });
   speciesOptions.sort((a, b) => {
     const comparison = sortStat === 'name'
@@ -694,13 +800,15 @@ function renderSpeciesOptions() {
     return comparison * direction || a.name.localeCompare(b.name);
   });
 
+  renderSpeciesFilterChips();
   const container = $('#species-options');
-  container.replaceChildren();
+  container.replaceChildren(...speciesFilterSuggestions(query).map(makeSpeciesFilterSuggestion));
   const selectedSpecies = getSpecies(state.team[state.selected]);
   for (const species of speciesOptions) {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = `species-option${species.id === selectedSpecies?.id ? ' selected' : ''}`;
+    button.dataset.name = species.name;
     button.setAttribute('role', 'option');
     button.setAttribute('aria-selected', String(species.id === selectedSpecies?.id));
     const image = document.createElement('img');
@@ -730,7 +838,18 @@ function renderSpeciesOptions() {
     button.addEventListener('click', () => selectSpecies(species));
     container.append(button);
   }
-  $('#species-results-note').textContent = `${speciesOptions.length} Pokémon · sorted by ${sortStat === 'name' ? 'name' : STATS.find(([stat]) => stat === sortStat)?.[1]} ${direction === 1 ? 'ascending' : 'descending'}`;
+  if (!speciesOptions.length) {
+    const empty = document.createElement('div');
+    empty.className = 'species-options-empty';
+    empty.textContent = container.children.length
+      ? 'No Pokémon names match. Pick a filter above to search by it.'
+      : 'No Pokémon match this search and these filters.';
+    container.append(empty);
+  }
+  const filterNote = state.speciesFilters.length
+    ? ` · ${state.speciesFilters.map(filter => `${filter.kind} ${filter.name}`).join(' + ')}`
+    : '';
+  $('#species-results-note').textContent = `${speciesOptions.length} Pokémon${filterNote} · sorted by ${sortStat === 'name' ? 'name' : STATS.find(([stat]) => stat === sortStat)?.[1]} ${direction === 1 ? 'ascending' : 'descending'}`;
 }
 
 function makeTypeChip(type, { battle = false } = {}) {
@@ -1021,14 +1140,29 @@ function renderMoves(learnset, set) {
     const slot = document.createElement('span');
     slot.className = 'move-slot';
     slot.textContent = `0${index + 1}`;
-    const select = document.createElement('select');
-    select.className = 'select-control';
-    select.setAttribute('aria-label', `Move slot ${index + 1}`);
     const selectedElsewhere = new Set(set.moves.filter((name, slot) => slot !== index));
     const availableMoves = learnset.filter(move => !selectedElsewhere.has(move.name));
-    select.disabled = !moveName && !availableMoves.length;
-    select.append(option('', availableMoves.length ? 'Choose a move' : 'No additional moves', moveName ? '' : ''));
-    select.append(...availableMoves.map(move => option(move.id, move.name, toId(moveName))));
+    const trigger = document.createElement('button');
+    trigger.type = 'button';
+    trigger.className = `select-control move-picker-trigger${moveName ? '' : ' is-empty'}`;
+    trigger.setAttribute('aria-label', `Move slot ${index + 1}${moveName ? `: ${moveName}` : ''}`);
+    trigger.setAttribute('aria-haspopup', 'listbox');
+    trigger.setAttribute('aria-expanded', 'false');
+    trigger.textContent = moveName || (availableMoves.length ? 'Choose a move' : 'No additional moves');
+    trigger.disabled = !moveName && !availableMoves.length;
+    trigger.addEventListener('click', () => openMovePicker(trigger, {
+      moves: availableMoves,
+      selectedId: toId(moveName),
+      onSelect: selected => {
+        const updatedMoves = set.moves.slice();
+        updatedMoves[index] = selected.name;
+        set.moves = updatedMoves;
+        renderMoves(learnset, set);
+        renderCalculatedStats(set, getSpecies(set)); // IVs may have changed
+        renderRoster();
+        $('#move-list').querySelectorAll('.move-picker-trigger')[index]?.focus();
+      },
+    }));
     const info = document.createElement('span');
     info.className = 'move-type';
     const move = state.movesById.get(toId(moveName));
@@ -1039,17 +1173,203 @@ function renderMoves(learnset, set) {
       info.append(type);
     }
     if (move) info.style.color = TYPE_COLORS[move.type] || '';
-    select.addEventListener('change', () => {
-      const selected = learnset.find(entry => entry.id === select.value);
-      const updatedMoves = set.moves.slice();
-      updatedMoves[index] = selected ? selected.name : '';
-      set.moves = updatedMoves.filter(Boolean);
-      renderMoves(learnset, set);
-      renderCalculatedStats(set, getSpecies(set)); // IVs may have changed
-      renderRoster();
-    });
-    row.append(slot, select, info);
+    row.append(slot, trigger, info);
     moveList.append(row);
+  }
+}
+
+// ---- Searchable move picker (team builder) --------------------------------------------------
+// One shared popover: a search box (matches name, type and category), type and category filters,
+// and a list of moves with their type, category, power, accuracy and PP. Arrow keys move through
+// the list, Enter picks, Escape closes.
+const movePicker = { element: null, trigger: null, moves: [], selectedId: '', onSelect: null, activeIndex: 0, results: [] };
+const MOVE_CATEGORIES = ['Physical', 'Special', 'Status'];
+
+function buildMovePicker() {
+  const picker = document.createElement('div');
+  picker.className = 'move-picker';
+  picker.hidden = true;
+  picker.innerHTML = `
+    <div class="move-picker-controls">
+      <input class="text-control move-picker-search" type="search" placeholder="Search moves, types, categories" aria-label="Search moves" autocomplete="off" spellcheck="false">
+      <select class="select-control move-picker-type" aria-label="Filter by type"></select>
+      <div class="move-picker-categories" role="group" aria-label="Filter by category"></div>
+    </div>
+    <div class="move-picker-head" aria-hidden="true"><span>MOVE</span><span>TYPE</span><span>CAT</span><span>POW</span><span>ACC</span><span>PP</span></div>
+    <div class="move-picker-list" role="listbox" aria-label="Moves"></div>
+    <div class="move-picker-footer"></div>`;
+  const categories = picker.querySelector('.move-picker-categories');
+  for (const category of ['All', ...MOVE_CATEGORIES]) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'move-picker-category';
+    button.dataset.category = category === 'All' ? '' : category;
+    button.textContent = category.toUpperCase();
+    button.addEventListener('click', () => {
+      categories.querySelectorAll('button').forEach(other => other.classList.toggle('is-active', other === button));
+      renderMovePickerList(true);
+    });
+    categories.append(button);
+  }
+  picker.querySelector('.move-picker-search').addEventListener('input', () => renderMovePickerList(true));
+  picker.querySelector('.move-picker-type').addEventListener('change', () => renderMovePickerList(true));
+  picker.addEventListener('keydown', handleMovePickerKey);
+  // Keep focus inside the picker when a row is pressed (so the search box keeps typing).
+  picker.querySelector('.move-picker-list').addEventListener('mousedown', event => event.preventDefault());
+  document.addEventListener('mousedown', event => {
+    if (!picker.hidden && !picker.contains(event.target) && event.target !== movePicker.trigger) closeMovePicker(false);
+  });
+  window.addEventListener('resize', () => closeMovePicker(false));
+  document.addEventListener('scroll', event => {
+    if (!picker.hidden && !picker.contains(event.target)) positionMovePicker();
+  }, true);
+  document.body.append(picker);
+  return picker;
+}
+
+function openMovePicker(trigger, { moves, selectedId, onSelect }) {
+  if (movePicker.trigger === trigger && !movePicker.element?.hidden) { closeMovePicker(true); return; }
+  const picker = movePicker.element || (movePicker.element = buildMovePicker());
+  closeMovePicker(false);
+  Object.assign(movePicker, { trigger, moves, selectedId, onSelect });
+  const typeSelect = picker.querySelector('.move-picker-type');
+  const types = [...new Set(moves.map(move => move.type))].sort();
+  typeSelect.replaceChildren(option('', 'All types', ''), ...types.map(type => option(type, type, '')));
+  picker.querySelectorAll('.move-picker-category').forEach(button => button.classList.toggle('is-active', !button.dataset.category));
+  const search = picker.querySelector('.move-picker-search');
+  search.value = '';
+  picker.hidden = false;
+  trigger.setAttribute('aria-expanded', 'true');
+  renderMovePickerList(false);
+  positionMovePicker();
+  search.focus();
+}
+
+function closeMovePicker(restoreFocus) {
+  const { element, trigger } = movePicker;
+  if (!element || element.hidden) return;
+  element.hidden = true;
+  trigger?.setAttribute('aria-expanded', 'false');
+  if (restoreFocus && trigger?.isConnected) trigger.focus();
+  movePicker.trigger = null;
+}
+
+function positionMovePicker() {
+  const { element, trigger } = movePicker;
+  if (!element || element.hidden) return;
+  if (!trigger?.isConnected) { closeMovePicker(false); return; }
+  const rect = trigger.getBoundingClientRect();
+  const width = Math.min(440, window.innerWidth - 16);
+  const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
+  const below = window.innerHeight - rect.bottom - 8;
+  const above = rect.top - 8;
+  const openAbove = below < 260 && above > below;
+  const maxHeight = Math.max(180, Math.min(420, openAbove ? above : below));
+  Object.assign(element.style, {
+    left: `${left}px`,
+    width: `${width}px`,
+    maxHeight: `${maxHeight}px`,
+    top: openAbove ? '' : `${rect.bottom + 4}px`,
+    bottom: openAbove ? `${window.innerHeight - rect.top + 4}px` : '',
+  });
+}
+
+function movePickerMatches(move, words) {
+  const haystack = `${move.name} ${move.type} ${move.category}`.toLowerCase();
+  const compact = toId(move.name);
+  return words.every(word => haystack.includes(word) || compact.includes(toId(word)));
+}
+
+function renderMovePickerList(resetActive) {
+  const picker = movePicker.element;
+  const words = picker.querySelector('.move-picker-search').value.toLowerCase().split(/\s+/).filter(Boolean);
+  const type = picker.querySelector('.move-picker-type').value;
+  const category = picker.querySelector('.move-picker-category.is-active')?.dataset.category || '';
+  const results = movePicker.moves.filter(move =>
+    (!type || move.type === type) && (!category || move.category === category) && movePickerMatches(move, words));
+  // Names that start with the search come first.
+  if (words.length) {
+    const first = toId(words[0]);
+    results.sort((a, b) => Number(!toId(a.name).startsWith(first)) - Number(!toId(b.name).startsWith(first)));
+  }
+  const entries = results;
+  movePicker.results = entries;
+  const selectedIndex = entries.findIndex(move => move.id === movePicker.selectedId);
+  movePicker.activeIndex = resetActive ? 0 : Math.max(0, selectedIndex);
+
+  const list = picker.querySelector('.move-picker-list');
+  list.replaceChildren(...entries.map((move, index) => {
+    const row = document.createElement('div');
+    row.className = 'move-picker-row';
+    row.id = `move-picker-option-${index}`;
+    row.setAttribute('role', 'option');
+    row.setAttribute('aria-selected', String(move.id === movePicker.selectedId));
+    const name = document.createElement('span');
+    name.className = 'move-picker-name';
+    name.textContent = move.name;
+    const type = document.createElement('span');
+    type.className = 'move-picker-type-tag';
+    type.textContent = move.type.toUpperCase();
+    type.style.color = TYPE_COLORS[move.type] || '';
+    type.style.borderColor = TYPE_COLORS[move.type] || '';
+    const cells = [move.power || '—', move.accuracy === true ? '—' : `${move.accuracy}`, move.pp];
+    row.append(name, type, createCategoryIcon(move.category), ...cells.map(value => {
+      const cell = document.createElement('span');
+      cell.className = 'move-picker-num';
+      cell.textContent = value;
+      return cell;
+    }));
+    row.title = move.shortDesc || move.desc || '';
+    row.addEventListener('click', () => pickMove(index));
+    row.addEventListener('mousemove', () => { if (movePicker.activeIndex !== index) setMovePickerActive(index, false); });
+    return row;
+  }));
+  if (!entries.length) {
+    const empty = document.createElement('div');
+    empty.className = 'move-picker-empty';
+    empty.textContent = 'No moves match.';
+    list.append(empty);
+  }
+  picker.querySelector('.move-picker-footer').textContent =
+    `${results.length} OF ${movePicker.moves.length} MOVES · ↑↓ TO BROWSE · ENTER TO PICK · ESC TO CLOSE`;
+  setMovePickerActive(movePicker.activeIndex, true);
+}
+
+function setMovePickerActive(index, scroll) {
+  const picker = movePicker.element;
+  const rows = picker.querySelectorAll('.move-picker-row');
+  if (!rows.length) { picker.querySelector('.move-picker-search').removeAttribute('aria-activedescendant'); return; }
+  movePicker.activeIndex = Math.max(0, Math.min(rows.length - 1, index));
+  rows.forEach((row, rowIndex) => row.classList.toggle('is-active', rowIndex === movePicker.activeIndex));
+  const active = rows[movePicker.activeIndex];
+  picker.querySelector('.move-picker-search').setAttribute('aria-activedescendant', active.id);
+  if (scroll) active.scrollIntoView({ block: 'nearest' });
+}
+
+function pickMove(index) {
+  if (index < 0 || index >= movePicker.results.length) return;
+  const move = movePicker.results[index];
+  const { onSelect } = movePicker;
+  closeMovePicker(false);
+  onSelect?.(move);
+}
+
+function handleMovePickerKey(event) {
+  const pageStep = 8;
+  const steps = { ArrowDown: 1, ArrowUp: -1, PageDown: pageStep, PageUp: -pageStep };
+  if (event.key in steps) {
+    event.preventDefault();
+    setMovePickerActive(movePicker.activeIndex + steps[event.key], true);
+  } else if (event.key === 'Enter' && !['BUTTON', 'SELECT'].includes(event.target.tagName)) {
+    event.preventDefault();
+    pickMove(movePicker.activeIndex);
+  } else if (event.key === 'Escape') {
+    event.preventDefault();
+    event.stopPropagation();
+    closeMovePicker(true);
+  } else if (event.key === 'Tab') {
+    // Tab moves between search, type and category controls; leaving the picker closes it.
+    requestAnimationFrame(() => { if (!movePicker.element.contains(document.activeElement)) closeMovePicker(false); });
   }
 }
 
@@ -1248,10 +1568,7 @@ function bindEditorEvents() {
     saveTeamBank();
   });
   $('#species-search').addEventListener('input', renderSpeciesOptions);
-  $('#species-type-filter').addEventListener('change', renderSpeciesOptions);
-  $('#species-move-filter').addEventListener('change', () => {
-    refreshSpeciesOptions().catch(error => showToast(error.message));
-  });
+  $('#species-search').addEventListener('keydown', handleSpeciesSearchKey);
   $('#species-sort-stat').addEventListener('change', renderSpeciesOptions);
   $('#species-sort-direction').addEventListener('change', renderSpeciesOptions);
   $('#nickname-input').addEventListener('input', event => {
@@ -1284,9 +1601,7 @@ function bindEditorEvents() {
     try {
       state.team = ensureTeamDefaults(await defaultTeamFor(state.facility));
       state.selected = 0;
-      $('#species-search').value = '';
-      $('#species-type-filter').value = '';
-      $('#species-move-filter').value = '';
+      resetSpeciesSearch();
       $('#species-sort-stat').value = 'name';
       $('#species-sort-direction').value = 'asc';
       renderRoster();
@@ -1451,6 +1766,7 @@ function positionBattleFieldVisualsAll() {
     positionFieldScreenBadge(prefix);
     positionVolatileVisuals(prefix);
   }
+  positionSideWalls();
 }
 
 function renderSide(side, pokemon, prefix) {
@@ -1615,6 +1931,8 @@ function renderFieldState(field = {}) {
       }));
     }
     container.hidden = !screens.length;
+    // Showdown draws Reflect / Light Screen / Safeguard / Mist as a wall in front of that side.
+    renderSideWalls(side, screens.map(screen => screen.id));
   }
   renderHazards(opponentHazards, $('#opponent-hazards'));
   renderHazards(playerHazards, $('#player-hazards'));
@@ -1701,6 +2019,8 @@ function renderHazards(hazards, container) {
 
 function triggerMoveVisual(line, transitioning = false, userCandidates = []) {
   const parts = line.split('|');
+  // As in Showdown's animateMove: a move with no target plays no animation.
+  if (parts.includes('[notarget]')) return 0;
   const userSide = parts[2]?.startsWith('p1') ? 'player' : 'opponent';
   const defaultTargetSide = userSide === 'player' ? 'opponent' : 'player';
   const targetSlot = parts[4]?.match(/^p([12])/i)?.[1];
@@ -1718,6 +2038,7 @@ function triggerMoveVisual(line, transitioning = false, userCandidates = []) {
   }
   // Returns how long the animation lasts (ms) so the log can wait for it to finish.
   return playShowdownMove(animationId, userSide, target, {
+    missed: parts.includes('[miss]') && target !== userSide,
     keepAttackerHome: animationMoveId === 'extremespeed' ||
       (transitioning && ['meteormash', 'doubleedge', 'flail'].includes(animationMoveId)),
   }) || 0;
@@ -1773,10 +2094,10 @@ function renderBattleEffects(pokemon, container) {
     stage.title = `${statName(stat)} ${value > 0 ? 'raised' : 'lowered'} ${Math.abs(value)} ${Math.abs(value) === 1 ? 'stage' : 'stages'}`;
     container.append(stage);
   }
-  // One chip per active volatile effect that has chip text in VOLATILE_EFFECTS (battle-data.js).
+  // One label per active volatile, as Showdown's statbar shows it (VOLATILE_EFFECTS in battle-data.js).
   for (const id of VOLATILE_IDS) {
-    const chip = VOLATILE_EFFECTS[id].chip;
-    if (!chip || !pokemon.volatiles?.[id]) continue;
+    const chip = volatileChip(id, pokemon.volatiles?.[id]);
+    if (!chip) continue;
     const element = document.createElement('span');
     element.className = `effect-chip effect-volatile effect-${chip.tone}`;
     element.textContent = chip.label;
@@ -1877,7 +2198,7 @@ function renderBattleVolatileVisuals(pokemon, prefix, { animate = false } = {}) 
   const sprite = $(`#${prefix}-sprite`);
   const side = sprite.closest('.battle-side');
   const layer = getVolatileLayer(side, prefix);
-  const active = sprite.hidden ? [] : VOLATILE_IDS.filter(id => VOLATILE_EFFECTS[id].visual && pokemon?.volatiles?.[id]);
+  const active = sprite.hidden ? [] : VOLATILE_IDS.filter(id => VOLATILE_EFFECTS[id].visual && isVolatileActive(pokemon?.volatiles?.[id]));
   const previous = (layer.dataset.visuals || '').split(',').filter(Boolean);
   for (const id of previous) {
     if (!active.includes(id)) VOLATILE_VISUALS[VOLATILE_EFFECTS[id].visual]?.remove(layer, prefix, { animate });
@@ -2400,6 +2721,9 @@ function getBattleLine(raw, hpChangePercent = null) {
     slp: 'put to sleep', tox: 'badly poisoned',
   })[parts[3]] || parts[3];
   const event = (text, className = 'log-system', typeChips = null) => ({ text, className, typeChips });
+  // Log text for a volatile effect (VOLATILE_EFFECTS): the row volatileChange maps this line to, or the one it names.
+  const ofActor = actor(parts.find(part => part.startsWith('[of]'))?.slice(5).trim());
+  const volatileText = key => VOLATILE_EFFECTS[volatileChange(command, parts)?.id || effectId(parts[3])]?.[key];
   switch (command) {
     case 'turn':
       return event(`Turn ${parts[2]}`, 'log-turn');
@@ -2476,9 +2800,10 @@ function getBattleLine(raw, hpChangePercent = null) {
     case '-ability':
       return event(`${actor(parts[2])}'s ${parts[3]} activated!`);
     case '-activate': {
+      if (parts.includes('[silent]')) return null;
       const effect = effectName(parts[3]);
       const from = actor(parts.find(part => part.startsWith('[of]'))?.slice(5));
-      const known = VOLATILE_EFFECTS[effectId(parts[3])]?.activate?.(actor(parts[2]), parts);
+      const known = volatileText('activate')?.(actor(parts[2]), parts, ofActor);
       if (known) return event(known);
       return event(`${from || actor(parts[2])}${from ? "'s" : ''} ${effect} activated!`);
     }
@@ -2488,13 +2813,18 @@ function getBattleLine(raw, hpChangePercent = null) {
         if (types.length) return event(`${actor(parts[2])} changed type to:`, 'log-system', types);
         return event(`${actor(parts[2])} changed type!`);
       }
-      const start = VOLATILE_EFFECTS[effectId(parts[3])]?.start;
-      return event(start ? start(actor(parts[2])) : `${actor(parts[2])}: ${effectName(parts[3])} started!`);
+      if (parts.includes('[silent]')) return null;
+      const start = volatileText('start');
+      return event(start ? start(actor(parts[2]), parts, ofActor) : `${actor(parts[2])}: ${effectName(parts[3])} started!`);
     }
     case '-end': {
-      const end = VOLATILE_EFFECTS[effectId(parts[3])]?.end;
-      return event(end ? end(actor(parts[2])) : `${actor(parts[2])}: ${effectName(parts[3])} ended!`);
+      if (parts.includes('[silent]')) return null;
+      const end = volatileText('end');
+      return event(end ? end(actor(parts[2]), parts, ofActor) : `${actor(parts[2])}: ${effectName(parts[3])} ended!`);
     }
+    case '-fieldactivate':
+      if (effectId(parts[2]) === 'perishsong') return event('All Pokémon that heard the song will faint in three turns!');
+      return null;
     case '-sidestart':
     case '-fieldstart':
       return event(`${effectName(parts[3] || parts[2] || 'An effect')} took effect!`);
@@ -2504,10 +2834,11 @@ function getBattleLine(raw, hpChangePercent = null) {
     case '-prepare':
       return event(`${actor(parts[2])} is preparing ${parts[3]}!`);
     case '-singleturn':
-      if (toId(parts[3]) === 'movefocuspunch') {
-        return event(`${actor(parts[2])} is focusing for Focus Punch!`);
-      }
-      return null;
+    case '-singlemove': {
+      if (parts.includes('[silent]')) return null;
+      const start = volatileText('start');
+      return start ? event(start(actor(parts[2]), parts, ofActor)) : null;
+    }
     case '-block':
       return event(`${actor(parts[2])} blocked the effect!`);
     case '-hitcount':
@@ -2515,7 +2846,7 @@ function getBattleLine(raw, hpChangePercent = null) {
     case '-ohko':
       return event("It's a one-hit KO!", 'log-damage');
     case '-transform':
-      return event(`${actor(parts[2])} transformed!`);
+      return event(parts[3] ? `${actor(parts[2])} transformed into ${actor(parts[3])}!` : `${actor(parts[2])} transformed!`);
     case '-immune':
       return event(`${actor(parts[2])} is immune!`);
     case '-fail':
@@ -2529,6 +2860,8 @@ function getBattleLine(raw, hpChangePercent = null) {
       if (reason === 'par') return event(`${target} is paralyzed! It can't move!`);
       if (reason === 'flinch') return event(`${target} flinched!`);
       if (reason === 'confusion') return event(`${target} is confused!`);
+      if (reason === 'nopp') return event(`${target} has no PP left for ${parts[4] || 'that move'}!`);
+      if (effectId(reason) === 'truant') return event(`${target} is loafing around!`);
       const volatileCant = VOLATILE_EFFECTS[effectId(reason)]?.cant;
       if (volatileCant) return event(volatileCant(target, parts[4]));
       return event(`${target} can't move!`);
@@ -2626,10 +2959,11 @@ function updateHudStatus(prefix, pokemon, status) {
   }
 }
 
-function updateHudVolatile(prefix, pokemon, volatile, active) {
+// value: false to remove the effect, otherwise true or its detail (see VOLATILE_EFFECTS).
+function updateHudVolatile(prefix, pokemon, volatile, value) {
   if (!pokemon) return;
   pokemon.volatiles ||= {};
-  pokemon.volatiles[volatile] = active;
+  pokemon.volatiles[volatile] = value;
   renderBattleEffects(pokemon, $(`#${prefix}-effects`));
   if (VOLATILE_EFFECTS[volatile]?.visual) renderBattleVolatileVisuals(pokemon, prefix, { animate: true });
 }
@@ -2915,7 +3249,9 @@ async function appendBattleLogEvents(lines, battle, transitions, previousBattle,
     if (!line || line === '|') continue;
     let moveAnimationMs = 0;
     let asideSide = null; // side whose Substitute doll stands aside while that Pokémon moves
-    if (line.startsWith('|move|')) {
+    // '|-anim|' plays a move's animation without a move line (Solar Beam in sun skips its charge
+    // turn: the move line is [still] and the animation follows as -anim), as in Showdown.
+    if (line.startsWith('|move|') || line.startsWith('|-anim|')) {
       if (!line.split('|').includes('[still]')) {
         const moveUserSide = line.split('|')[2]?.startsWith('p1') ? 'player' : 'opponent';
         moveAnimationMs = triggerMoveVisual(line, transitionBySide.size > 0, [
@@ -2945,8 +3281,12 @@ async function appendBattleLogEvents(lines, battle, transitions, previousBattle,
     if (command === 'turn') {
       state.currentLogSide = null;
       for (const prefix of ['player', 'opponent']) {
+        // Showdown's turn statuses (Protect, Endure, Focusing...) end with the turn.
+        const visual = visibleActive.get(prefix);
         for (const id of VOLATILE_IDS) {
-          if (VOLATILE_EFFECTS[id].singleTurn) updateHudVolatile(prefix, visibleActive.get(prefix), id, false);
+          if (VOLATILE_EFFECTS[id].kind === 'turn' && isVolatileActive(visual?.volatiles?.[id])) {
+            updateHudVolatile(prefix, visual, id, false);
+          }
         }
       }
     }
@@ -2973,21 +3313,28 @@ async function appendBattleLogEvents(lines, battle, transitions, previousBattle,
     }
     // Volatile effects (Leech Seed, confusion, Taunt, Substitute, Endure...): VOLATILE_EFFECTS decides what each
     // one shows; the log only says when it starts and ends.
-    const volatileId = effectId(parts[3]);
-    const volatile = VOLATILE_EFFECTS[volatileId];
-    if (sidePrefix && volatile) {
-      const starting = command === '-start' || (command === '-singleturn' && volatile.singleTurn) ||
-        (command === '-activate' && volatileId === 'trapped');
-      if (starting || command === '-end') {
-        updateHudVolatile(sidePrefix, visibleActive.get(sidePrefix), volatileId, starting);
-        if (starting && volatile.chip && volatile.float && !parts.includes('[silent]')) {
-          const stack = stackBySide.get(sidePrefix) || 0;
-          showFloatingBattleText(sidePrefix, volatile.float, volatile.chip.tone === 'positive' ? 'float-healing' : 'float-fail', stack);
-          stackBySide.set(sidePrefix, stack + 1);
+    // Move statuses (Destiny Bond, Grudge, Rage) last until the Pokémon moves again.
+    if (command === 'move' && sidePrefix) {
+      const mover = visibleActive.get(sidePrefix);
+      for (const id of VOLATILE_IDS) {
+        if (VOLATILE_EFFECTS[id].kind === 'move' && isVolatileActive(mover?.volatiles?.[id])) {
+          updateHudVolatile(sidePrefix, mover, id, false);
         }
-      } else if (command === '-activate' && volatileId === 'substitute' && parts.includes('[damage]')) {
-        pulseSubstitute(sidePrefix);
       }
+    }
+    const change = sidePrefix ? volatileChange(command, parts) : null;
+    if (change) {
+      const visual = visibleActive.get(sidePrefix);
+      const wasActive = isVolatileActive(visual?.volatiles?.[change.id]);
+      updateHudVolatile(sidePrefix, visual, change.id, change.value);
+      const volatile = VOLATILE_EFFECTS[change.id];
+      if (!wasActive && isVolatileActive(change.value) && volatile.float && !parts.includes('[silent]')) {
+        const stack = stackBySide.get(sidePrefix) || 0;
+        showFloatingBattleText(sidePrefix, volatile.float, volatile.chip?.[1] === 'good' ? 'float-healing' : 'float-fail', stack);
+        stackBySide.set(sidePrefix, stack + 1);
+      }
+    } else if (sidePrefix && command === '-activate' && effectId(parts[3]) === 'substitute' && parts.includes('[damage]')) {
+      pulseSubstitute(sidePrefix);
     }
 
     if (command === 'move' && sidePrefix) {
@@ -3139,7 +3486,7 @@ async function appendBattleLogEvents(lines, battle, transitions, previousBattle,
         lastMoveBySide.delete(sidePrefix);
         visual = visualCopy(entrant);
         visual.boosts = batonPassed ? { ...(outgoing?.boosts || {}) } : {};
-        visual.volatiles = batonPassed ? { ...(outgoing?.volatiles || {}) } : {};
+        visual.volatiles = batonPassed ? batonPassVolatiles(outgoing?.volatiles) : {};
         const currentHp = parseHpCondition(parts[4]);
         if (currentHp) {
           visual.hp = currentHp.hp;
@@ -3546,6 +3893,79 @@ function finishBattle(battle) {
   $('#action-buttons').replaceChildren();
 }
 
+// ---- The trainer's AI, run in this browser (server AI_MODE=client) ----------------------------
+// The server sends `battle.ai` (a token and a snapshot of the battle) whenever the trainer has a
+// decision to make. The search runs in a Web Worker as soon as the state arrives, so it overlaps
+// the turn's animations and the player's own thinking; its answer goes back with the next request.
+// If the worker cannot run or is too slow, the answer is null and the server's heuristic AI plays.
+const opponentAi = { worker: null, workerUrl: '', failed: false, waiting: new Map(), pending: null };
+
+function resolveOpponentSearches() {
+  for (const resolve of opponentAi.waiting.values()) resolve({ choice: null });
+  opponentAi.waiting.clear();
+}
+
+function opponentAiWorker(url) {
+  if (opponentAi.failed || typeof Worker === 'undefined' || !url) return null;
+  if (opponentAi.worker && opponentAi.workerUrl === url) return opponentAi.worker;
+  opponentAi.worker?.terminate();
+  resolveOpponentSearches();
+  try {
+    const worker = new Worker(url);
+    worker.addEventListener('message', ({ data }) => opponentAi.waiting.get(data?.token)?.(data));
+    worker.addEventListener('error', event => {
+      // The worker could not load or crashed: the server's heuristic AI takes over for good.
+      event.preventDefault?.();
+      opponentAi.failed = true;
+      worker.terminate();
+      resolveOpponentSearches();
+    });
+    opponentAi.worker = worker;
+    opponentAi.workerUrl = url;
+    return worker;
+  } catch {
+    opponentAi.failed = true;
+    return null;
+  }
+}
+
+function startOpponentThinking(battle) {
+  const request = battle?.ai;
+  if (!request) {
+    opponentAi.pending = null;
+    return;
+  }
+  if (opponentAi.pending?.token === request.token) return;
+  const worker = opponentAiWorker(request.worker);
+  // The search gets its own time limit, plus time for a first load of the worker.
+  const limitMs = (Number(request.settings?.timeMs) || 1500) + 3000;
+  const search = worker
+    ? new Promise(resolve => {
+      opponentAi.waiting.set(request.token, data => {
+        opponentAi.waiting.delete(request.token);
+        resolve(typeof data?.choice === 'string' ? data.choice : null);
+      });
+      worker.postMessage({
+        token: request.token, snapshot: request.snapshot, settings: request.settings, simVersion: request.simVersion,
+      });
+    })
+    : Promise.resolve(null);
+  opponentAi.pending = { token: request.token, search, limitMs };
+}
+
+// The trainer's answer for the server ({ token, choice }), or undefined when it has nothing to decide.
+async function opponentAnswer() {
+  const pending = opponentAi.pending;
+  if (!pending) return undefined;
+  let timer;
+  const choice = await Promise.race([
+    pending.search,
+    new Promise(resolve => { timer = setTimeout(() => resolve(null), pending.limitMs); }),
+  ]);
+  clearTimeout(timer);
+  return { token: pending.token, choice };
+}
+
 async function startBattle() {
   if (state.busy) return;
   state.busy = true;
@@ -3570,6 +3990,7 @@ async function startBattle() {
         facility: state.facility,
       }),
     });
+    startOpponentThinking(battle);
     if (isGeneratedTeamFacility(state.facility)) {
       state.team = battle.player.team.map(mon => ({
         species: mon.species, name: '', level: levelFor(state.facility), item: mon.item,
@@ -3610,11 +4031,20 @@ async function submitChoice(choice) {
   let turnResolved = false;
   renderActions(state.battle);
   try {
-    const result = await api(`/api/battles/${state.battle.id}`, {
-      method: 'POST',
-      body: JSON.stringify({ choice }),
-    });
-    await renderBattle(result);
+    // The player's choice goes with the trainer's answer. When the battle then needs only the
+    // trainer (e.g. replacing a fainted Pokémon while the player waits), its answer is sent alone.
+    let playerChoice = choice;
+    for (let request = 0; request < 12; request += 1) {
+      const ai = await opponentAnswer();
+      const result = await api(`/api/battles/${state.battle.id}`, {
+        method: 'POST',
+        body: JSON.stringify({ ...(playerChoice ? { choice: playerChoice } : {}), ...(ai ? { ai } : {}) }),
+      });
+      startOpponentThinking(result);
+      await renderBattle(result);
+      playerChoice = null;
+      if (!state.battle || state.battle.ended || state.battle.player.actions?.kind !== 'waiting' || !state.battle.ai) break;
+    }
     turnResolved = true;
   } catch (error) {
     showToast(error.message);

@@ -81,69 +81,302 @@ export const FIELD_EFFECTS = {
     stickyweb: { kind: 'hazard', name: 'Sticky Web', maxLayers: 1, images: () => ['web.png'] },
     reflect: { kind: 'screen', name: 'Reflect' },
     lightscreen: { kind: 'screen', name: 'Light Screen' },
+    safeguard: { kind: 'screen', name: 'Safeguard' },
+    mist: { kind: 'screen', name: 'Mist' },
 };
 const fieldIds = kind => Object.keys(FIELD_EFFECTS).filter(id => FIELD_EFFECTS[id].kind === kind);
 export const HAZARD_IDS = fieldIds('hazard');
 export const SCREEN_IDS = fieldIds('screen');
 
 // ---- Volatile effects (confusion, Leech Seed, Taunt, Substitute...) ------------------
-// One table drives all of it: which effects the server reports, the chip text on the HUD, the
-// battle-log text, the floating label when it starts, and which have a visual. To support
+// One table drives all of it: which effects the server reports, the statbar label on the HUD,
+// the battle-log text, the floating label when it starts, and which have a visual. To support
 // another effect, add a row here (and a visual in the page if it needs one).
-//   chip     { label, title, tone: 'negative' | 'positive' } or null for no chip
+// Keys are the simulator's volatile ids. A Pokémon's `volatiles` maps id -> value: `false` when
+// absent, otherwise `true` or a detail (Perish count, Stockpile layers, the trapping move...).
+//   chip     [label, tone] exactly as Pokémon Showdown's statbar shows it (PokemonSprite.statusTable;
+//            tone 'good' | 'bad' | 'neutral'); label may be a function of the value. null: no label.
+//   title    tooltip for the label
+//   kind     'volatile' (default): lasts until it ends or the Pokémon switches out
+//            'turn':  Showdown "turnstatus", cleared at the next |turn|
+//            'move':  Showdown "movestatus", cleared when this Pokémon next moves
 //   float    floating label when it starts
 //   visual   named visual the page knows how to draw
-//   start / end / activate / cant   log text (name = who it happened to)
-//   singleTurn  clears itself at the end of the turn
+//   start / end / activate / cant   log text: (name, parts, of) where of = the [of] Pokémon's name
 export const VOLATILE_EFFECTS = {
     leechseed: {
-        chip: { label: 'SEEDED', title: 'Leech Seed drains HP every turn', tone: 'negative' },
+        chip: ['Leech Seed', 'bad'], title: 'Loses 1/8 of its max HP every turn to the opponent.',
         float: 'SEEDED!',
         visual: 'seeds',
         start: name => `${name} was seeded!`,
         end: name => `${name} was freed from Leech Seed!`,
     },
     confusion: {
-        chip: { label: 'CONFUSED', title: 'May hurt itself instead of attacking', tone: 'negative' },
+        chip: ['Confused', 'bad'], title: 'May hurt itself in its confusion instead of attacking.',
         float: 'CONFUSED!',
-        start: name => `${name} became confused!`,
-        end: name => `${name} snapped out of confusion!`,
+        start: (name, parts) => (parts.includes('[fatigue]')
+            ? `${name} became confused due to fatigue!`
+            : `${name} became confused!`),
+        end: name => `${name} snapped out of its confusion!`,
         activate: name => `${name} is confused!`,
     },
     trapped: {
-        chip: { label: 'BLOCKED', title: 'A trapping effect prevents this Pokémon from switching.', tone: 'negative' },
-        float: 'BLOCKED!',
-        start: name => `${name} became trapped!`,
+        // Showdown shows no label for Mean Look / Block trapping (statusTable: trapped: null).
+        chip: null,
+        float: 'TRAPPED!',
+        start: name => `${name} can no longer escape!`,
         end: name => `${name} is no longer trapped.`,
-        activate: name => `${name} was trapped!`,
+        activate: name => `${name} can no longer escape!`,
+    },
+    partiallytrapped: {
+        // Showdown labels Wrap, Bind, Fire Spin... by the move that did it.
+        chip: [value => (typeof value === 'string' ? value : 'Bound'), 'bad'],
+        title: 'Takes damage every turn and cannot switch out.',
+        activate: (name, parts, of) => {
+            const move = effectId(parts[3]);
+            if (move === 'firespin') return `${name} became trapped in the fiery vortex!`;
+            if (move === 'whirlpool') return `${name} became trapped in the vortex!`;
+            if (move === 'sandtomb') return `${name} became trapped by the quicksand!`;
+            if (move === 'clamp') return `${of || 'The opponent'} clamped down on ${name}!`;
+            return `${name} was squeezed by ${of || 'its opponent'}!`;
+        },
+        end: (name, parts) => `${name} was freed from ${effectName(parts[3])}!`,
     },
     taunt: {
-        chip: { label: 'TAUNTED', title: "Can't use status moves", tone: 'negative' },
+        chip: ['Taunt', 'bad'], title: "Can't use status moves.",
         float: 'TAUNTED!',
         start: name => `${name} fell for the taunt!`,
-        end: name => `${name}'s taunt wore off!`,
+        end: name => `${name} shook off the taunt!`,
         cant: (name, move) => `${name} can't use ${move || 'that move'} after the taunt!`,
+    },
+    encore: {
+        chip: ['Encore', 'bad'], title: 'Must keep using the move it used last.',
+        float: 'ENCORE!',
+        start: name => `${name} must do an encore!`,
+        end: name => `${name}'s encore ended!`,
+    },
+    torment: {
+        chip: ['Torment', 'bad'], title: "Can't use the same move twice in a row.",
+        float: 'TORMENTED!',
+        start: name => `${name} was subjected to torment!`,
+        end: name => `${name} is no longer tormented!`,
+    },
+    disable: {
+        chip: ['Disable', 'bad'], title: 'One of its moves is disabled.',
+        float: 'DISABLED!',
+        start: (name, parts) => `${name}'s ${parts[4] || 'move'} was disabled!`,
+        end: name => `${name}'s move is no longer disabled!`,
+        cant: (name, move) => `${name}'s ${move || 'move'} is disabled!`,
+    },
+    perishsong: {
+        chip: [value => (value >= 3 ? 'Perish in 3' : value === 2 ? 'Perish in 2' : value === 1 ? 'Perish next turn' : 'Perish now'), 'bad'],
+        title: 'Faints when the Perish count reaches 0, unless it switches out.',
+        start: (name, parts) => `${name}'s perish count fell to ${effectId(parts[3]).replace('perish', '')}.`,
+    },
+    yawn: {
+        chip: ['Drowsy', 'bad'], title: 'Falls asleep at the end of the next turn.',
+        float: 'DROWSY!',
+        start: (name, parts, of) => (of ? `${of} made ${name} drowsy!` : `${name} grew drowsy!`),
+    },
+    curse: {
+        chip: ['Curse', 'bad'], title: 'Loses 1/4 of its max HP every turn.',
+        start: (name, parts, of) => `${of || 'The user'} cut its own HP and put a curse on ${name}!`,
+    },
+    nightmare: {
+        chip: ['Nightmare', 'bad'], title: 'Loses 1/4 of its max HP every turn while asleep.',
+        start: name => `${name} began having a nightmare!`,
+    },
+    attract: {
+        chip: ['Infatuation', 'bad'], title: 'Infatuated: 50% chance to be unable to attack.',
+        float: 'INFATUATED!',
+        start: name => `${name} fell in love!`,
+        end: name => `${name} got over its infatuation!`,
+        activate: (name, parts, of) => `${name} is in love with ${of || 'the foe'}!`,
+        cant: name => `${name} is immobilized by love!`,
+    },
+    foresight: {
+        chip: ['Foresight', 'bad'], title: 'Identified: evasion is ignored and Ghost immunities are removed.',
+        start: name => `${name} was identified!`,
+    },
+    ingrain: {
+        chip: ['Ingrain', 'good'], title: 'Restores 1/16 of its max HP every turn, but cannot switch out.',
+        start: name => `${name} planted its roots!`,
+    },
+    focusenergy: {
+        chip: ['Critical Hit Boost', 'good'], title: 'Critical-hit ratio raised by Focus Energy.',
+        start: name => `${name} is getting pumped!`,
+    },
+    lockon: {
+        // Not in Showdown's statusTable; this is how its statbar labels any other effect.
+        chip: ['Lock-On', 'neutral'], title: 'Its next move will hit.',
+        activate: (name, parts, of) => `${name} took aim at ${of || 'the target'}!`,
+    },
+    imprison: {
+        chip: ['Imprisoning foe', 'good'], title: "The foe can't use moves this Pokémon knows.",
+        start: name => `${name} sealed any moves its target shares with it!`,
+        cant: (name, move) => `${name} can't use its sealed ${move || 'move'}!`,
+    },
+    flashfire: {
+        chip: ['Flash Fire', 'good'], title: 'Its Fire-type moves are powered up.',
+        start: name => `The power of ${name}'s Fire-type moves rose!`,
+    },
+    stockpile: {
+        chip: [value => (value >= 2 ? `Stockpile×${value}` : 'Stockpile'), 'good'],
+        title: 'Energy stored for Spit Up or Swallow.',
+        start: (name, parts) => `${name} stockpiled ${effectId(parts[3]).replace('stockpile', '') || 1}!`,
+        end: name => `${name}'s stockpiled effect wore off!`,
+    },
+    charge: {
+        chip: ['Charge', 'good'], title: 'Its next Electric-type move has doubled power.',
+        start: name => `${name} began charging power!`,
+    },
+    mudsport: {
+        chip: ['Mud Sport', 'good'], title: 'Electric-type moves are weakened.',
+        start: () => "Electricity's power was weakened!",
+    },
+    watersport: {
+        chip: ['Water Sport', 'good'], title: 'Fire-type moves are weakened.',
+        start: () => "Fire's power was weakened!",
+    },
+    uproar: {
+        chip: ['Uproar', 'neutral'], title: 'No Pokémon can fall asleep during the uproar.',
+        start: (name, parts) => (parts.includes('[upkeep]') ? `${name} is making an uproar!` : `${name} caused an uproar!`),
+        end: name => `${name} calmed down.`,
+    },
+    bide: {
+        chip: ['Bide', 'good'], title: 'Storing energy to strike back with double the damage taken.',
+        start: name => `${name} is storing energy!`,
+        activate: name => `${name} is storing energy!`,
+        end: name => `${name} unleashed its energy!`,
+    },
+    mustrecharge: {
+        chip: ['Must recharge', 'bad'], title: 'Must recharge this turn.',
+    },
+    transform: {
+        chip: ['Transformed', 'neutral'], title: 'Transformed into the target.',
+    },
+    mimic: {
+        chip: ['Mimic', 'good'], title: 'Copied a move with Mimic.',
+        start: (name, parts) => `${name} learned ${parts[4] || 'a move'}!`,
     },
     substitute: {
         chip: null,
         visual: 'substitute',
         start: name => `${name} put in a substitute!`,
         end: name => `${name}'s substitute faded!`,
-        activate: (name, flags) => (flags.includes('[damage]')
+        activate: (name, parts) => (parts.includes('[damage]')
             ? `The substitute took damage for ${name}!`
-            : flags.includes('[block]') ? `${name}'s substitute blocked the move!` : null),
+            : parts.includes('[block]') ? `${name}'s substitute blocked the move!` : null),
     },
-    attract: {
-        chip: null,
-        start: name => `${name} fell in love!`,
-        end: name => `${name} got over its infatuation!`,
+    // ---- Turn statuses: only for the rest of the turn.
+    protect: {
+        chip: ['Protect', 'good'], title: 'Protected from moves this turn.', kind: 'turn',
+        start: name => `${name} protected itself!`,
+        activate: name => `${name} protected itself!`,
     },
     endure: {
-        chip: { label: 'ENDURE', title: 'Endure is active this turn', tone: 'positive' },
-        singleTurn: true,
+        chip: ['Endure', 'good'], title: 'Survives any hit with at least 1 HP this turn.', kind: 'turn',
+        start: name => `${name} braced itself!`,
+        activate: name => `${name} endured the hit!`,
+    },
+    magiccoat: {
+        chip: ['Magic Coat', 'good'], title: 'Reflects status moves back this turn.', kind: 'turn',
+        start: name => `${name} shrouded itself with Magic Coat!`,
+    },
+    snatch: {
+        chip: ['Snatch', 'good'], title: 'Steals the next beneficial move used this turn.', kind: 'turn',
+        start: name => `${name} waits for a target to make a move!`,
+    },
+    focuspunch: {
+        chip: ['Focusing', 'neutral'], title: 'Focusing for Focus Punch; being hit breaks its focus.', kind: 'turn',
+        start: name => `${name} is tightening its focus!`,
+        cant: name => `${name} lost its focus and couldn't move!`,
+    },
+    helpinghand: {
+        chip: ['Helping Hand', 'good'], title: "Its ally's move is powered up this turn.", kind: 'turn',
+    },
+    followme: {
+        chip: ['Follow Me', 'good'], title: 'Draws attacks to itself this turn.', kind: 'turn',
+    },
+    // ---- Move statuses: until this Pokémon moves again.
+    destinybond: {
+        chip: ['Destiny Bond', 'good'], title: 'If knocked out before it moves again, the attacker faints too.', kind: 'move',
+        start: name => `${name} is hoping to take its attacker down with it!`,
+        activate: name => `${name} took its attacker down with it!`,
+    },
+    grudge: {
+        chip: ['Grudge', 'good'], title: 'If knocked out before it moves again, the move that did it loses all PP.', kind: 'move',
+        start: name => `${name} wants its target to bear a grudge!`,
+        activate: (name, parts) => `${name}'s ${parts[4] || 'move'} lost all of its PP due to the grudge!`,
+    },
+    rage: {
+        chip: ['Rage', 'neutral'], title: 'Attack rises each time it is hit, until it moves again.', kind: 'move',
     },
 };
 export const VOLATILE_IDS = Object.keys(VOLATILE_EFFECTS);
+
+// A volatile is active unless it is missing/false (a Perish count of 0 is still active).
+export const isVolatileActive = value => value !== undefined && value !== null && value !== false;
+
+// The statbar label for an active volatile: { label, tone } or null when Showdown shows none.
+export function volatileChip(id, value) {
+    const chip = VOLATILE_EFFECTS[id]?.chip;
+    if (!chip || !isVolatileActive(value)) return null;
+    const [label, tone] = chip;
+    return { label: typeof label === 'function' ? label(value) : label, tone, title: VOLATILE_EFFECTS[id].title || '' };
+}
+
+// What Baton Pass hands to the incoming Pokémon: everything except the gen3 simulator's noCopy
+// effects, Transform/Mimic, and the turn/move statuses.
+const NOT_BATON_PASSED = new Set([
+    'encore', 'torment', 'disable', 'yawn', 'nightmare', 'attract', 'foresight', 'imprison',
+    'flashfire', 'stockpile', 'transform', 'mimic', 'mustrecharge',
+]);
+export function batonPassVolatiles(volatiles = {}) {
+    return Object.fromEntries(Object.entries(volatiles).filter(([id, value]) =>
+        isVolatileActive(value) && !NOT_BATON_PASSED.has(id) && !VOLATILE_EFFECTS[id]?.kind));
+}
+
+const PARTIAL_TRAP_MOVES = new Set(['bind', 'clamp', 'firespin', 'sandtomb', 'whirlpool', 'wrap']);
+
+// Which volatile a log line turns on or off, the way Showdown's client reads it:
+// { id, value } (value false = removed) or null. The Pokémon is always parts[2].
+export function volatileChange(command, parts) {
+    const id = effectId(parts[3]);
+    switch (command) {
+        case '-mustrecharge':
+            return { id: 'mustrecharge', value: true };
+        case '-transform':
+            return { id: 'transform', value: true };
+        case 'cant':
+            return parts[3] === 'recharge' ? { id: 'mustrecharge', value: false } : null;
+        case '-start': {
+            const counted = id.match(/^(perish|stockpile)(\d)$/);
+            if (counted) return { id: counted[1] === 'perish' ? 'perishsong' : 'stockpile', value: Number(counted[2]) };
+            if (id === 'disable' || id === 'mimic') return { id, value: parts[4] || true };
+            const effect = VOLATILE_EFFECTS[id];
+            return effect && !effect.kind ? { id, value: true } : null;
+        }
+        case '-end': {
+            if (parts.includes('[partiallytrapped]') || PARTIAL_TRAP_MOVES.has(id)) return { id: 'partiallytrapped', value: false };
+            const counted = id.match(/^(perish|stockpile)\d?$/);
+            if (counted) return { id: counted[1] === 'perish' ? 'perishsong' : 'stockpile', value: false };
+            if (id === 'perishsong') return { id, value: false };
+            return VOLATILE_EFFECTS[id] ? { id, value: false } : null;
+        }
+        case '-activate':
+            if (PARTIAL_TRAP_MOVES.has(id)) return { id: 'partiallytrapped', value: effectName(parts[3]) };
+            if (id === 'trapped') return { id, value: true };
+            if (id === 'lockon' || id === 'mindreader') return { id: 'lockon', value: true };
+            return null;
+        case '-singleturn':
+            return VOLATILE_EFFECTS[id]?.kind === 'turn' ? { id, value: true } : null;
+        case '-singlemove':
+            return VOLATILE_EFFECTS[id]?.kind === 'move' ? { id, value: true } : null;
+        default:
+            return null;
+    }
+}
 
 // ---- Move names ----------------------------------------------------------------------
 // The engine reports every Hidden Power as plain "Hidden Power", but the type is what a player needs.

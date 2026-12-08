@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#111a24">
   <title>Battle Tower — Hoenn '03</title>
-  <link rel="stylesheet" href="/styles.css?v=0.5.1">
+  <link rel="stylesheet" href="/styles.css?v=0.5.5">
 </head>
 
 <body>
@@ -116,11 +116,10 @@
               <div class="identity-fields">
                 <div class="species-picker">
                   <input id="species-search" class="text-control" type="search"
-                    placeholder="Search Pokémon by name or number" autocomplete="off" role="combobox"
-                    aria-label="Search Pokémon by name or number" aria-controls="species-options" aria-expanded="true">
+                    placeholder="Search Pokémon, types, moves or abilities" autocomplete="off" role="combobox"
+                    aria-label="Search Pokémon by name or number, or add a type, move or ability filter" aria-controls="species-options" aria-expanded="true">
+                  <div id="species-filter-chips" class="species-filter-chips" aria-label="Active filters" hidden></div>
                   <div class="species-filter-grid">
-                    <select id="species-type-filter" class="select-control" aria-label="Filter by type"></select>
-                    <select id="species-move-filter" class="select-control" aria-label="Filter by move"></select>
                     <select id="species-sort-stat" class="select-control" aria-label="Sort by stat"></select>
                     <select id="species-sort-direction" class="select-control" aria-label="Sort direction"></select>
                   </div>
@@ -373,7 +372,7 @@
   <script>window.$ = { easing: {}, fx: { off: false } }; window.Config = { routes: { client: window.location.host } };</script>
   <script src="/vendor/showdown/battle-animations.js"></script>
   <script src="/vendor/showdown/battle-animations-moves.js"></script>
-  <script type="module" src="/app.js?v=0.5.2"></script>
+  <script type="module" src="/app.js?v=0.5.7"></script>
 </body>
 
 </html>

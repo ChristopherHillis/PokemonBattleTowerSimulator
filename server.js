@@ -1,8 +1,9 @@
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import Showdown from 'pokemon-showdown';
 import {
@@ -11,11 +12,64 @@ import {
   isGeneratedTeamFacility,
   levelFor, moveDisplayName, perfectIvs,
 } from './public/battle-data.js';
+import { chooseSearchAction, snapshotForClient, SEARCH_SETTINGS } from './ai/search-ai.js';
+import { chooseHeuristicAction } from './ai/heuristic-ai.js';
 
 const { Battle, Dex, TeamValidator } = Showdown;
 const root = path.dirname(fileURLToPath(import.meta.url));
 const dex = Dex.mod('gen3');
+
+// ---- Opponent AI mode --------------------------------------------------------------------------
+// client:    the search AI runs in the player's browser (public/vendor/ai/search-worker.js), so the
+//            server spends almost no CPU on it; the heuristic AI plays whenever the browser's
+//            answer is missing, stale or not legal. (Default.)
+// search:    the search AI runs on the server (AI_ITERATIONS, AI_SEARCH_MS, AI_SEARCH_DEPTH).
+// heuristic: the light heuristic AI only.
+const envNumber = (name, fallback) => {
+  const value = Number(process.env[name]);
+  return Number.isFinite(value) && value > 0 ? value : fallback;
+};
+// The browser worker only searches snapshots from the simulator version it was built from.
+const SIM_VERSION = (() => {
+  try {
+    const file = createRequire(import.meta.url).resolve('pokemon-showdown/package.json');
+    return JSON.parse(readFileSync(file, 'utf8')).version;
+  } catch {
+    return 'unknown';
+  }
+})();
+const AI_WORKER_URL = (() => {
+  try {
+    const code = readFileSync(path.join(root, 'public', 'vendor', 'ai', 'search-worker.js'));
+    return `/vendor/ai/search-worker.js?v=${createHash('sha1').update(code).digest('hex').slice(0, 12)}`;
+  } catch {
+    return null;
+  }
+})();
+const AI_MODE = (() => {
+  const requested = String(process.env.AI_MODE || 'client').toLowerCase();
+  const mode = ['client', 'search', 'heuristic'].includes(requested) ? requested : 'client';
+  if (mode === 'client' && !AI_WORKER_URL) {
+    console.warn('AI_MODE=client needs public/vendor/ai/search-worker.js (npm run build:ai); using the heuristic AI.');
+    return 'heuristic';
+  }
+  return mode;
+})();
+// The browser's search budget: browsers run JavaScript fast, and the search overlaps the turn's
+// animations and the player's own thinking time.
+const CLIENT_SEARCH_SETTINGS = {
+  iterations: envNumber('AI_CLIENT_ITERATIONS', 400),
+  timeMs: envNumber('AI_CLIENT_SEARCH_MS', 1500),
+  maxDepth: SEARCH_SETTINGS.maxDepth,
+};
+const AI_CHOICE_PATTERN = /^(move [1-4]|switch [1-6]|default)$/;
 const teamValidator = new TeamValidator('gen3customgame@@@Obtainable Moves');
+// Little Cup Pokémon may use their whole Gen 3 learnset (level-up moves of any level) while
+// battling at level 5, so Showdown's validator checks them as if they were level 100.
+const LITTLE_CUP_LEVEL = levelFor('little-cup');
+function validateObtainable(sets) {
+  return teamValidator.validateTeam(sets.map(set => (set.level === LITTLE_CUP_LEVEL ? { ...set, level: 100 } : set)));
+}
 const smogonTierFiles = {
   ubers: 'gen3ubers.json',
   ou: 'gen3ou.json',
@@ -240,11 +294,31 @@ const LITTLE_CUP_ALLOWED_EXCEPTIONS = new Set([
   'Yanma',
 ].map(Dex.toID));
 
+// Showdown's gen3 `tier` is a usage tier, so unevolved Pokémon that also see play in
+// ZU/PU/NU (Cubone, Chinchou, Magnemite, Gastly, ...) are not tagged 'LC'. Eligibility
+// follows Showdown's Little Cup rule instead: first stage of its family (as of Gen 3) and
+// able to evolve. The [Gen 3] LC species banlist still applies, except for the allowed
+// exceptions above and species the curated gen3lc.json provides sets for.
+const LITTLE_CUP_BANNED_SPECIES = new Set(
+  (Dex.formats.get('gen3lc').banlist || [])
+    .map(name => dex.species.get(name))
+    .filter(species => species.exists)
+    .map(species => species.id)
+    .filter(id => !LITTLE_CUP_ALLOWED_EXCEPTIONS.has(id) && !smogonSetsBySpecies.get(id)?.lc),
+);
+
 function isLittleCupEligible(speciesId) {
   const species = dex.species.get(speciesId);
-  if (!species?.exists) return false;
-  return species.tier === 'LC' || LITTLE_CUP_ALLOWED_EXCEPTIONS.has(species.id);
+  if (!species?.exists || !speciesById.has(species.id)) return false;
+  if (LITTLE_CUP_ALLOWED_EXCEPTIONS.has(species.id)) return true;
+  if (LITTLE_CUP_BANNED_SPECIES.has(species.id)) return false;
+  const prevo = species.prevo ? dex.species.get(species.prevo) : null;
+  if (prevo?.exists && prevo.gen <= 3) return false;
+  return Boolean(species.nfe);
 }
+
+// Sent to the client with /api/dex so the team builder uses the same rule.
+for (const species of speciesList) species.littleCup = isLittleCupEligible(species.id);
 
 // A move counts as learnable if its id is in the learnset. Generic 'Hidden Power' is
 // accepted whenever any typed Hidden Power is learnable; unknown types never are.
@@ -273,15 +347,6 @@ function hiddenPowerOf(pokemon) {
 function hiddenPowerMoveInfo(pokemon) {
   const { type, power } = hiddenPowerOf(pokemon);
   return { type, power, category: PHYSICAL_TYPES_GEN3.has(type) ? 'Physical' : 'Special' };
-}
-
-// Same as dex.moves.get(), but Hidden Power reports the type/power/category this
-// particular Pokémon's IVs give it (the AI would otherwise see a Normal-type, 0-power move).
-function moveDataFor(pokemon, moveId) {
-  const data = dex.moves.get(moveId);
-  if (moveId !== 'hiddenpower' || !data.exists) return data;
-  const info = hiddenPowerMoveInfo(pokemon);
-  return { ...data, exists: data.exists, type: info.type, basePower: info.power, category: info.category };
 }
 
 function validateTeam(team, facility = 'tower') {
@@ -374,7 +439,7 @@ function validateTeam(team, facility = 'tower') {
       }
     }
   }
-  const validationErrors = facility === 'metronome' ? null : teamValidator.validateTeam(team);
+  const validationErrors = facility === 'metronome' ? null : validateObtainable(team);
   return validationErrors?.[0] || null;
 }
 
@@ -447,7 +512,7 @@ function createOpponentTeam(facility = 'tower') {
   if (facility === 'metronome') return createMetronomeTeam();
   for (let attempt = 0; attempt < 20; attempt += 1) {
     const team = createOpponentTeamAttempt(facility);
-    if (!teamValidator.validateTeam(team)) return team;
+    if (!validateObtainable(team)) return team;
   }
   throw new Error('Could not generate a legal Generation 3 opponent team.');
 }
@@ -653,7 +718,7 @@ function createGeneratedSet(species, usedItems, level = 50, allGen3Moves = false
     moves,
   };
   if (!applyHiddenPowerToSet(set, { speciesTypes: species.types, randomizeGeneric: true })) return null;
-  return teamValidator.validateTeam([set]) ? null : set;
+  return validateObtainable([set]) ? null : set;
 }
 
 function chooseFillerMove(set, species, level, allGen3Moves = false) {
@@ -710,7 +775,7 @@ function normalizeOpponentSet(species, sourceSet, level = 50, requireFourMoves =
   if (!applyHiddenPowerToSet(set, { speciesTypes: species.types })) return null;
   if (Object.values(set.evs).some(value => !Number.isInteger(value) || value < 0 || value > MAX_STAT_EV) ||
     Object.values(set.evs).reduce((total, value) => total + value, 0) > MAX_TOTAL_EV) return null;
-  if (teamValidator.validateTeam([set])) return null;
+  if (validateObtainable([set])) return null;
   return set;
 }
 
@@ -767,7 +832,7 @@ function createRandomBattleSet(species, usedItems, level = 50, requireFourMoves 
       };
       if (requireFourMoves && !fillRandomSetMoves(set, species, level, allGen3Moves)) return null;
       if (!applyHiddenPowerToSet(set, { speciesTypes: species.types, randomizeGeneric: true })) return null;
-      return teamValidator.validateTeam([set]) ? null : set;
+      return validateObtainable([set]) ? null : set;
     })
     .filter(Boolean);
   return options.length ? pickRandom(options) : null;
@@ -777,6 +842,20 @@ function createRandomBattleSet(species, usedItems, level = 50, requireFourMoves 
 // not on a `shiny` field of the Pokémon itself. Reading `pokemon.shiny` always gave false.
 function isShinyPokemon(pokemon) {
   return Boolean(pokemon?.set?.shiny) || /(?:^|, )shiny(?:,|$)/.test(String(pokemon?.details || ''));
+}
+
+// The value the page shows for each volatile in VOLATILE_EFFECTS (battle-data.js): false when it
+// is not active, otherwise true or the detail its label needs (Perish count, Stockpile layers...).
+function volatileValue(pokemon, id) {
+  if (id === 'transform') return Boolean(pokemon.transformed);
+  if (id === 'mimic') return !pokemon.transformed && pokemon.moveSlots.some(slot => slot.virtual);
+  const state = pokemon.volatiles[id];
+  if (!state) return false;
+  if (id === 'perishsong') return Number.isFinite(state.duration) ? state.duration : 3;
+  if (id === 'stockpile') return Number(state.layers) || 1;
+  if (id === 'partiallytrapped') return state.sourceEffect?.name || true;
+  if (id === 'disable') return state.move ? dex.moves.get(state.move).name : true;
+  return true;
 }
 
 function pokemonSummary(pokemon, { revealMoves = false, slot = 0, hidden = false } = {}) {
@@ -797,7 +876,7 @@ function pokemonSummary(pokemon, { revealMoves = false, slot = 0, hidden = false
     active: pokemon.isActive,
     boosts: { ...pokemon.boosts },
     // Every effect in VOLATILE_EFFECTS (battle-data.js), so the page can draw whichever it supports.
-    volatiles: Object.fromEntries(VOLATILE_IDS.map(id => [id, Boolean(pokemon.volatiles[id])])),
+    volatiles: Object.fromEntries(VOLATILE_IDS.map(id => [id, volatileValue(pokemon, id)])),
   };
   if (revealMoves === true) {
     const nature = pokemon.set.nature || 'Serious';
@@ -929,6 +1008,7 @@ function battleState(entry) {
     winner: battle.winner || null,
     nextPlayerTeam: entry.nextPlayerTeam || null,
     log: battle.log.slice(entry.lastLogPosition),
+    ai: clientAiRequest(entry),
     player: {
       name: battle.p1.name,
       team: battle.p1.pokemon.map((pokemon, index) => pokemonSummary(pokemon, {
@@ -948,397 +1028,79 @@ function battleState(entry) {
   };
 }
 
-function estimateDamage(battle, source, target, moveId) {
-  const savedSeed = battle.prng.getSeed();
-  const savedTarget = battle.activeTarget;
-  let total = 0;
-  let samples = 0;
-  try {
-    battle.activeTarget = target;
-    for (let sample = 0; sample < 5; sample += 1) {
-      const damage = battle.actions.getDamage(source, target, moveId, true);
-      if (typeof damage === 'number') {
-        total += damage;
-        samples += 1;
-      }
-    }
-  } finally {
-    battle.prng.setSeed(savedSeed);
-    battle.activeTarget = savedTarget;
-  }
-  return samples ? total / samples : 0;
-}
+// ---- Opponent AI -------------------------------------------------------------------------------
+// See AI_MODE above. In client mode every decision the trainer has to make is first offered to the
+// browser (battleState's `ai`: a token and a snapshot of the battle); the browser runs the search
+// and returns { token, choice } with the player's next request.
 
-function scoreStatChanges(boosts, pokemon) {
-  if (!boosts) return 0;
-  const weights = { atk: 10, spa: 10, spe: 11, def: 8, spd: 8, accuracy: 4, evasion: 5 };
-  let score = 0;
-  for (const [stat, change] of Object.entries(boosts)) {
-    const current = pokemon.boosts[stat] || 0;
-    const stages = change > 0
-      ? Math.min(change, 6 - current)
-      : Math.min(-change, 6 + current);
-    score += stages * (weights[stat] || 6);
-  }
-  return score;
-}
-
-function weatherAffinity(side, weather, revealedOnly = false) {
-  let score = 0;
-  const team = side.pokemon.filter(pokemon =>
-    !pokemon.fainted && (!revealedOnly || pokemon.isActive),
-  );
-  for (const pokemon of team) {
-    if (pokemon.fainted) continue;
-    const ability = pokemon.ability;
-    if (!revealedOnly && weather === 'raindance') {
-      if (['swiftswim', 'raindish', 'hydration'].includes(ability)) score += 9;
-    } else if (!revealedOnly && weather === 'sunnyday') {
-      if (['chlorophyll', 'forecast'].includes(ability)) score += 9;
-    } else if (!revealedOnly && weather === 'sandstorm') {
-      if (['sandveil'].includes(ability)) score += 5;
-    }
-    if (weather === 'sandstorm' && pokemon.hasType('Rock')) score += 3;
-
-    for (const move of pokemon.moveSlots) {
-      if (revealedOnly && !move.used) continue;
-      const moveData = moveDataFor(pokemon, move.id);
-      if (weather === 'raindance') {
-        if (moveData.type === 'Water' && moveData.category !== 'Status') score += 2;
-        if (moveData.type === 'Fire' && moveData.category !== 'Status') score -= 2;
-      } else if (weather === 'sunnyday') {
-        if (moveData.type === 'Fire' && moveData.category !== 'Status') score += 2;
-        if (moveData.type === 'Water' && moveData.category !== 'Status') score -= 2;
-      }
-    }
-  }
-  return score;
-}
-
-function weatherMoveUtility(battle, source, moveData) {
-  const weather = Dex.toID(moveData.weather);
-  if (!weather || battle.field.weather === weather) return 0;
-  const ownAffinity = weatherAffinity(source.side, weather);
-  const opposingAffinity = weatherAffinity(source.side.foe, weather, true);
-  return Math.max(-18, Math.min(24, ownAffinity - opposingAffinity + 4));
-}
-
-function hazardMoveUtility(battle, source, target, moveData) {
-  if (!moveData.sideCondition) return 0;
-  const hazard = HAZARD_IDS.includes(moveData.sideCondition);
-  const side = hazard ? target.side : source.side;
-  if (side.sideConditions[moveData.sideCondition]) return 0;
-  if (!hazard) return 12;
-
-  const eligible = target.side.pokemon.filter(pokemon =>
-    !pokemon.fainted && !pokemon.hasType('Flying') && !pokemon.hasAbility('levitate'),
-  ).length;
-  if (!eligible) return 0;
-  const existingLayers = Number(side.sideConditions[moveData.sideCondition]?.layers) || 0;
-  return Math.min(24, 8 + eligible * 2 - existingLayers * 3);
-}
-
-function focusPunchUtility(battle, source, target, moveData) {
-  if (source.volatiles.substitute || target.volatiles.mustrecharge) return 26;
-  const focusPriority = moveData.priority || 0;
-  const canInterrupt = target.moveSlots.some(move => {
-    if (move.pp <= 0) return false;
-    const candidate = moveDataFor(target, move.id);
-    if (!candidate.exists || candidate.category === 'Status' || candidate.basePower <= 0) return false;
-    const actsFirst = candidate.priority > focusPriority ||
-      (candidate.priority === focusPriority && target.getStat('spe') >= source.getStat('spe'));
-    return actsFirst && estimateDamage(battle, target, source, move.id) > 0;
-  });
-  return canInterrupt ? -220 : 24;
-}
-
-function moveUtility(battle, source, target, moveData) {
-  let score = 0;
-  const selfBoosts = moveData.self?.boosts;
-  const selfBoostUtility = scoreStatChanges(selfBoosts, source);
-  // Stat boosts on the opponent are harmful to the trainer and should make
-  // debuff moves attractive, rather than rewarding the opponent's boost.
-  score -= scoreStatChanges(moveData.boosts, target);
-  score += selfBoostUtility;
-  if (battle.turn <= 2 && selfBoostUtility > 0 && source.hp / source.maxhp > 0.55) score += 10;
-  if (selfBoostUtility > 0 && source.hp / source.maxhp < 0.3) score -= 18;
-
-  const heal = moveData.heal || moveData.self?.heal;
-  if (heal && source.hp < source.maxhp) {
-    const missingHealth = 1 - source.hp / source.maxhp;
-    score += Math.min(36, missingHealth * (heal[0] / heal[1]) * source.maxhp * 0.8);
-  }
-
-  const status = moveData.status || moveData.self?.status;
-  const selfInflictedStatus = Boolean(moveData.self?.status);
-  const statusTarget = selfInflictedStatus ? source : target;
-  if (status && !selfInflictedStatus && !statusTarget.status &&
-    statusTarget.runStatusImmunity(status, false)) {
-    score += ({ slp: 30, frz: 30, par: 26, tox: 24, brn: 20, psn: 17 })[status] || 15;
-  }
-
-  const volatileStatus = moveData.volatileStatus;
-  const volatileTarget = moveData.target === 'self' ? source : target;
-  if (volatileStatus && !volatileTarget.volatiles[volatileStatus]) score += 16;
-  if (moveData.id === 'focuspunch') score += focusPunchUtility(battle, source, target, moveData);
-
-  score += hazardMoveUtility(battle, source, target, moveData);
-  if (moveData.weather) score += weatherMoveUtility(battle, source, moveData);
-  if (moveData.forceSwitch) {
-    score += 8 + Object.values(target.boosts).filter(boost => boost > 0).length * 3;
-  }
-  if (moveData.stallingMove) {
-    score -= source.volatiles.stall ? 24 : 4;
-    if (source.item === 'leftovers' && source.hp < source.maxhp) score += 5;
-  }
-
-  return score;
-}
-
-function scoreOpponentMove(battle, source, target, move) {
-  const moveData = moveDataFor(source, move.id);
-  if (!moveData.exists) return { index: move.index, score: 0 };
-
-  const accuracy = moveData.accuracy === true
-    ? 1
-    : Number.isFinite(moveData.accuracy) ? Math.max(0, moveData.accuracy) / 100 : 1;
-  const damage = estimateDamage(battle, source, target, move.id);
-  const utility = moveUtility(battle, source, target, moveData);
-  const expectedDamage = damage * accuracy;
-  let score = expectedDamage + utility;
-  if (damage >= target.hp && damage > 0) score += 32;
-  else if (damage >= target.hp * 0.75) score += 12;
-  if (moveData.selfdestruct && damage < target.hp) score -= 40;
-  if (moveData.priority > 0) {
-    const targetThreat = estimateIncomingThreat(battle, target, source);
-    score += moveData.priority * (targetThreat >= source.hp ? 10 : 2);
-  }
-  if (moveData.recoil && damage > 0) {
-    const recoilFraction = Array.isArray(moveData.recoil) ? moveData.recoil[0] / moveData.recoil[1] : 0.25;
-    if (source.hp <= damage * recoilFraction + 1 && damage < target.hp) score -= 28;
-  }
-  const secondaries = moveData.secondaries || (moveData.secondary ? [moveData.secondary] : []);
-  if (moveData.category !== 'Status' && !target.status) {
-    for (const secondary of secondaries) {
-      if (!secondary.status || !target.runStatusImmunity(secondary.status, false)) continue;
-      score += (({ slp: 30, frz: 30, par: 26, tox: 24, brn: 20, psn: 17 })[secondary.status] || 15) *
-        (secondary.chance || 100) / 100 * accuracy;
-    }
-  }
-  return { index: move.index, score };
-}
-
-function bestMoveScore(battle, source, target) {
-  const moves = source.moveSlots
-    .filter(move => move.pp > 0)
-    .map((move, index) => ({ id: move.id, index }));
-  if (!moves.length) return 0;
-  return Math.max(...moves.map(move => scoreOpponentMove(battle, source, target, move).score));
-}
-
-function estimateStabThreat(attacker, defender) {
-  const attack = attacker.species.baseStats.atk * stageMultiplier(attacker.boosts.atk);
-  const specialAttack = attacker.species.baseStats.spa * stageMultiplier(attacker.boosts.spa);
-  const attackerStat = Math.max(attack, specialAttack);
-  const defenseStat = attack >= specialAttack
-    ? defender.species.baseStats.def * stageMultiplier(defender.boosts.def)
-    : defender.species.baseStats.spd * stageMultiplier(defender.boosts.spd);
-  const statRatio = Math.max(0.65, Math.min(1.35, attackerStat / Math.max(1, defenseStat)));
-  const stabThreats = attacker.species.types.map(type => {
-    let effectiveness = 1;
-    for (const targetType of defender.species.types) {
-      const code = dex.types.get(targetType).damageTaken[type];
-      if (code === 1) effectiveness *= 2;
-      if (code === 2) effectiveness *= 0.5;
-      if (code === 3) return 0;
-    }
-    if (type === 'Ground' && defender.hasAbility('levitate')) return 0;
-    return defender.maxhp * 0.2 * 1.5 * effectiveness * statRatio;
-  });
-  return Math.max(...stabThreats, 0);
-}
-
-function stageMultiplier(stage = 0) {
-  return stage >= 0 ? (2 + stage) / 2 : 2 / (2 - stage);
-}
-
-function estimateIncomingThreat(battle, attacker, defender) {
-  const threats = attacker.moveSlots
-    // The Tower trainer is allowed to inspect the player's submitted set. Include
-    // unrevealed moves here so switch and survival decisions account for the
-    // strongest legal attack the player can actually bring.
-    .filter(move => move.pp > 0)
-    .map(move => {
-      const data = moveDataFor(attacker, move.id);
-      if (!data.exists || data.category === 'Status' || !data.basePower) return 0;
-      const accuracy = data.accuracy === true
-        ? 1
-        : Number.isFinite(data.accuracy) ? Math.max(0, data.accuracy) / 100 : 1;
-      return estimateDamage(battle, attacker, defender, move.id) * accuracy;
-    })
-    .filter(damage => damage > 0)
-    .sort((a, b) => b - a);
-  const observedThreat = threats.length > 1
-    ? threats[0] * 0.8 + threats[1] * 0.2
-    : threats[0] || 0;
-  return Math.max(observedThreat, estimateStabThreat(attacker, defender));
-}
-
-function switchHazardDamage(side, pokemon) {
-  const spikes = side.sideConditions.spikes;
-  if (!spikes || pokemon.hasType('Flying') || pokemon.hasAbility('levitate')) return 0;
-  const layers = Number(spikes.layers) || 1;
-  const fraction = layers >= 3 ? 0.25 : layers === 2 ? 1 / 6 : 1 / 8;
-  return Math.floor(pokemon.maxhp * fraction);
-}
-
-function switchEntryBonus(source, target, knownThreat) {
-  let score = 0;
-  if (source.ability === 'intimidate' && knownThreat > 0) {
-    const physicalMoves = target.moveSlots.filter(move => {
-      if (!move.used || move.pp <= 0) return false;
-      return moveDataFor(target, move.id).category === 'Physical';
-    });
-    if (physicalMoves.length) score += 10;
-  }
-  return score;
-}
-
-function evaluateSwitchIn(battle, target, pokemon) {
-  const risk = estimateIncomingThreat(battle, target, pokemon);
-  const offense = bestMoveScore(battle, pokemon, target);
-  const hazardDamage = switchHazardDamage(battle.p2, pokemon);
-  const entryBonus = switchEntryBonus(pokemon, target, risk);
+// The browser's search request for the trainer's pending decision, or null.
+function clientAiRequest(entry) {
+  const battle = entry.battle;
+  const request = battle.p2.activeRequest;
+  if (AI_MODE !== 'client' || battle.ended || !request || request.wait || battle.p2.isChoiceDone()) return null;
+  if (entry.aiPending?.request !== request) entry.aiPending = { request, token: randomUUID() };
   return {
-    risk,
-    offense,
-    position: offense - risk * 0.55 - hazardDamage + entryBonus,
+    token: entry.aiPending.token,
+    worker: AI_WORKER_URL,
+    simVersion: SIM_VERSION,
+    settings: CLIENT_SEARCH_SETTINGS,
+    snapshot: snapshotForClient(battle),
   };
 }
 
-function forcedSwitchTarget(battle) {
-  const active = battle.p1.active.find(pokemon => pokemon && !pokemon.fainted);
-  if (active) return active;
-  const queuedSwitch = battle.p1.choice.actions.find(action =>
-    action.choice === 'instaswitch' || action.choice === 'switch',
-  );
-  return queuedSwitch?.target || null;
+// The browser's answer, if it is for the decision the trainer faces now.
+function browserChoice(entry, answer) {
+  const pending = entry.aiPending;
+  if (!pending || !answer || pending.request !== entry.battle.p2.activeRequest) return null;
+  if (answer.token !== pending.token || typeof answer.choice !== 'string') return null;
+  return AI_CHOICE_PATTERN.test(answer.choice) ? answer.choice : null;
 }
 
-function chooseForcedSwitch(battle) {
-  const opponentSide = battle.p2;
-  const target = forcedSwitchTarget(battle);
-  const targets = target ? [target] : battle.p1.pokemon.filter(pokemon => !pokemon.fainted);
-  const candidates = opponentSide.pokemon
-    .map((pokemon, index) => ({ pokemon, index }))
-    .filter(({ pokemon }) => !pokemon.isActive && !pokemon.fainted);
-  if (!candidates.length) throw new Error('Opponent has no available Pokémon to switch in.');
-
-  const scored = candidates.map(({ pokemon, index }) => {
-    const score = targets.length
-      ? targets.reduce((total, possibleTarget) =>
-        total + evaluateSwitchIn(battle, possibleTarget, pokemon).position,
-        0) / targets.length
-      : 0;
-    return {
-      index: index + 1,
-      score,
-    };
-  });
-  return scored.reduce((best, candidate) =>
-    candidate.score > best.score ? candidate : best,
-  ).index;
-}
-
-function chooseStrategicSwitch(entry, request, current, target, bestMove) {
+function chooseOpponentAction(entry, answer) {
   const battle = entry.battle;
-  if (entry.switchCooldown || request.active?.[0]?.trapped || !target) return null;
-
-  const currentRisk = estimateIncomingThreat(battle, target, current);
-  const currentPosition = bestMove.score - (currentRisk || 0) * 0.55;
-  const imminentKnockout = currentRisk !== null && currentRisk >= current.hp * 0.82;
-  const candidates = battle.p2.pokemon
-    .map((pokemon, index) => ({ pokemon, index }))
-    .filter(({ pokemon }) => !pokemon.isActive && !pokemon.fainted)
-    .map(({ pokemon, index }) => {
-      // Evaluate each candidate against every move in the player's known set,
-      // including moves the player has not revealed in battle yet.
-      const { risk, offense, position: switchPosition } = evaluateSwitchIn(battle, target, pokemon);
-      const naturalCureBonus = current.ability === 'naturalcure' && current.status ? 7 : 0;
-      const position = switchPosition + naturalCureBonus;
-      const savesFromKnockout = imminentKnockout && risk !== null &&
-        risk < pokemon.hp * 0.65 && offense >= bestMove.score * 0.45;
-      return { index: index + 1, risk, offense, position, savesFromKnockout };
-    })
-    .filter(candidate => candidate.savesFromKnockout ||
-      candidate.position >= currentPosition + 22);
-  if (!candidates.length) return null;
-
-  const best = Math.max(...candidates.map(candidate =>
-    candidate.position + (candidate.savesFromKnockout ? 40 : 0),
-  ));
-  return pickRandom(candidates.filter(candidate =>
-    candidate.position + (candidate.savesFromKnockout ? 40 : 0) >= best - 1,
-  )).index;
+  let choice = null;
+  let source = AI_MODE;
+  if (AI_MODE === 'search') choice = chooseSearchAction(battle, 'p2');
+  else if (AI_MODE === 'client') choice = browserChoice(entry, answer);
+  if (choice && !battle.choose('p2', choice)) {
+    battle.p2.clearChoice();
+    choice = null;
+  }
+  if (choice) {
+    entry.heuristicMemory.switchCooldown = choice.startsWith('switch');
+  } else {
+    // The heuristic AI: AI_MODE=heuristic, or the browser's answer was missing, stale or not legal.
+    source = 'heuristic';
+    choice = chooseHeuristicAction(battle, entry.heuristicMemory) || 'default';
+    if (!battle.choose('p2', choice)) {
+      battle.p2.clearChoice();
+      choice = 'default';
+      if (!battle.choose('p2', choice)) throw new Error('Opponent could not make a legal choice.');
+    }
+  }
+  entry.aiPending = null;
+  if (SEARCH_SETTINGS.log) console.log(`[ai] ${entry.id.slice(0, 8)} turn ${battle.turn}: ${choice} (${source})`);
 }
 
-function chooseOpponentAction(entry) {
-  const battle = entry.battle;
-  const side = battle.p2;
-  const request = side.activeRequest;
-  if (!request || request.wait) return;
-
-  if (request.forceSwitch?.some(Boolean)) {
-    const switchIndex = chooseForcedSwitch(battle);
-    if (!battle.choose('p2', `switch ${switchIndex}`)) {
-      throw new Error('Opponent could not make its required legal switch.');
-    }
-    entry.switchCooldown = true;
-    return;
-  }
-
-  const choices = request.active?.[0]?.moves || [];
-  const validMoves = choices
-    .map((move, index) => ({ move, index, id: move.id }))
-    .filter(({ move }) => !move.disabled && move.pp !== 0);
-  if (!validMoves.length) throw new Error('Opponent has no legal move available in its battle request.');
-
-  const active = side.active[0];
-  const target = battle.p1.active[0];
-  const scoredMoves = target
-    ? validMoves.map(({ move, index, id }) => scoreOpponentMove(battle, active, target, { ...move, id, index }))
-    : validMoves.map(({ index }) => ({ index, score: 0 }));
-  const highestScore = Math.max(...scoredMoves.map(candidate => candidate.score));
-  const bestMove = pickRandom(scoredMoves.filter(candidate => candidate.score >= highestScore - 1));
-  const switchIndex = chooseStrategicSwitch(entry, request, active, target, bestMove);
-  if (switchIndex !== null) {
-    if (!battle.choose('p2', `switch ${switchIndex}`)) {
-      throw new Error('Opponent could not make its selected legal switch.');
-    }
-    entry.switchCooldown = true;
-    return;
-  }
-  if (!battle.choose('p2', `move ${bestMove.index + 1}`)) {
-    throw new Error('Opponent could not select its chosen legal move.');
-  }
-  entry.switchCooldown = false;
-}
-
-function settleOpponentChoices(entry) {
+function settleOpponentChoices(entry, answer = null) {
   const battle = entry.battle;
   let choicesMade = 0;
   while (!battle.ended && choicesMade < 12) {
     const request = battle.p2.activeRequest;
-    if (!request || request.wait) return;
+    if (!request || request.wait || battle.p2.isChoiceDone()) return;
     if (choicesMade > 0 && battle.p1.activeRequest && !battle.p1.activeRequest.wait) return;
-    if (request.forceSwitch?.some(Boolean) && !forcedSwitchTarget(battle) &&
+    // Both sides replacing a fainted Pokémon: the player picks first (the AI never reads that pick).
+    if (request.forceSwitch?.some(Boolean) && !battle.p1.isChoiceDone() &&
       battle.p1.activeRequest?.forceSwitch?.some(Boolean)) {
       return;
     }
-    chooseOpponentAction(entry);
+    // Client mode: a decision the browser has not been shown yet goes to the browser first.
+    if (AI_MODE === 'client' && entry.aiPending?.request !== request) return;
+    chooseOpponentAction(entry, answer);
     choicesMade += 1;
   }
-  if (!battle.ended && battle.p1.activeRequest?.wait && battle.p2.activeRequest && !battle.p2.activeRequest.wait) {
+  if (AI_MODE !== 'client' && !battle.ended && battle.p1.activeRequest?.wait &&
+    battle.p2.activeRequest && !battle.p2.activeRequest.wait) {
     throw new Error('Opponent could not resolve its pending battle choices.');
   }
 }
@@ -1464,7 +1226,8 @@ async function handleApi(request, response, url) {
       facility,
       lastLogPosition: 0,
       revealedOpponentPokemon: new Set(),
-      switchCooldown: false,
+      heuristicMemory: {},
+      aiPending: null, // { request, token }: the trainer's decision offered to the browser
     };
     battles.set(id, entry);
     sendJson(response, 201, battleState(entry));
@@ -1484,20 +1247,31 @@ async function handleApi(request, response, url) {
       sendJson(response, 409, { error: 'This battle is already over.' });
       return;
     }
-    const choice = payload?.choice;
-    if (typeof choice !== 'string' || choice.length > 40 || !/^(move [1-4]|switch [1-6])$/.test(choice)) {
-      sendJson(response, 400, { error: 'Choose one of the available moves or Pokémon.' });
-      return;
+    // { choice } is the player's action; { ai: { token, choice } } is the browser's answer for the
+    // trainer (AI_MODE=client). A request may carry either or both: when only the trainer has a
+    // decision to make, the browser sends its answer alone.
+    const choice = payload?.choice ?? null;
+    const answer = payload?.ai && typeof payload.ai === 'object' ? payload.ai : null;
+    const playerRequest = entry.battle.p1.activeRequest;
+    const playerCanChoose = Boolean(playerRequest && !playerRequest.wait && !entry.battle.p1.isChoiceDone());
+    if (choice !== null || playerCanChoose) {
+      if (typeof choice !== 'string' || choice.length > 40 || !/^(move [1-4]|switch [1-6])$/.test(choice)) {
+        sendJson(response, 400, { error: 'Choose one of the available moves or Pokémon.' });
+        return;
+      }
+      if (!playerCanChoose) {
+        sendJson(response, 409, { error: 'Wait for the opponent to finish its turn.' });
+        return;
+      }
+      const accepted = entry.battle.choose('p1', choice);
+      if (!accepted) {
+        const reason = entry.battle.p1.choice.error || 'That action is not available.';
+        entry.battle.p1.clearChoice();
+        sendJson(response, 400, { error: reason });
+        return;
+      }
     }
-
-    const accepted = entry.battle.choose('p1', choice);
-    if (!accepted) {
-      const reason = entry.battle.p1.choice.error || 'That action is not available.';
-      entry.battle.p1.clearChoice();
-      sendJson(response, 400, { error: reason });
-      return;
-    }
-    settleOpponentChoices(entry);
+    settleOpponentChoices(entry, answer);
     if (isGeneratedTeamFacility(entry.facility) && entry.battle.ended &&
       entry.battle.winner === entry.battle.p1.name && !entry.nextPlayerTeam) {
       entry.nextPlayerTeam = createOpponentTeam(entry.facility);
@@ -1577,12 +1351,16 @@ const server = http.createServer(async (request, response) => {
       response.end('Not found');
       return;
     }
-    const contents = await readFile(filename);
+    // A prebuilt gzipped copy (the AI worker bundle has one) goes to browsers that accept gzip.
+    const acceptsGzip = /\bgzip\b/.test(request.headers['accept-encoding'] || '');
+    const gzipped = acceptsGzip ? await readFile(`${filename}.gz`).catch(() => null) : null;
+    const contents = gzipped || await readFile(filename);
     const mutablePageAsset = ['index.html', 'app.js', 'styles.css', 'showdown-animations.js', 'battle-data.js'].includes(relativePath.replaceAll(path.sep, '/'));
     response.writeHead(200, {
       'Content-Type': contentTypes[path.extname(filename)],
       'Cache-Control': mutablePageAsset ? 'no-store' : 'public, max-age=31536000, immutable',
       'X-Content-Type-Options': 'nosniff',
+      ...(gzipped ? { 'Content-Encoding': 'gzip', Vary: 'Accept-Encoding' } : {}),
     });
     response.end(contents);
   } catch (error) {

@@ -1,0 +1,299 @@
+// Opponent AI: a JavaScript port of the approach used by Foul Play (github.com/pmariglia/foul-play),
+// the strongest open-source Pokémon Showdown bot: a time-budgeted Monte Carlo Tree Search over
+// simultaneous choices (decoupled UCT, as in pmariglia/poke-engine), scored at the leaves with
+// poke-engine's evaluation function, and Foul Play's final pick (a weighted random choice among the
+// options visited at least 75% as often as the best one).
+//
+// The forward model is the real Pokémon Showdown simulator: every iteration clones the live battle,
+// so every Gen 3 mechanic the battle itself uses is also what the AI plans with.
+//
+// What the AI may know: the player's whole team (as the old Tower AI did), but never the action the
+// player has already chosen this turn (it is cleared in every clone), and never the battle's future
+// random rolls (every clone gets a fresh random seed).
+//
+// The same module runs on the server (AI_MODE=search) and, bundled with the simulator, in the
+// player's browser (AI_MODE=client, public/vendor/ai/search-worker.js; build with npm run build:ai).
+
+import Showdown from 'pokemon-showdown';
+
+const { Battle, PRNG } = Showdown;
+
+// ---- Settings ---------------------------------------------------------------------------------
+const env = typeof process === 'undefined' ? {} : process.env; // {} in the browser
+const numberFromEnv = (name, fallback) => {
+  const value = Number(env[name]);
+  return Number.isFinite(value) && value > 0 ? value : fallback;
+};
+// The budget is counted in iterations, not time, so the CPU a decision costs does not grow on a
+// faster host and the AI plays the same on every host; the time limit is only a hard ceiling for
+// slow hosts (e.g. an interpreted JavaScript engine). Every root option is tried at least once.
+export const SEARCH_SETTINGS = {
+  iterations: numberFromEnv('AI_ITERATIONS', 200),     // simulated futures per decision
+  timeMs: numberFromEnv('AI_SEARCH_MS', 2000),         // hard ceiling per decision
+  maxDepth: numberFromEnv('AI_SEARCH_DEPTH', 4),       // decisions (turns + forced switches) per rollout
+  exploration: 0.75,                                   // UCB1 constant for values in [0, 1]
+  candidateShare: 0.75,                                // Foul Play: keep options >= 75% of the best
+  log: env.AI_LOG === '1',                             // log iterations and time per decision
+};
+
+// ---- Evaluation (poke-engine's evaluate.rs, applied to Showdown's battle objects) -------------
+const EVAL = {
+  alive: 30, hp: 100, item: 10,
+  boosts: { atk: 30, def: 15, spa: 30, spd: 15, spe: 30 },
+  frozen: -40, asleep: -25, paralyzed: -25, toxic: -30, poisoned: -10, burned: -25,
+  leechSeed: -30, substitute: 75, confusion: -20,
+  reflect: 20, lightScreen: 20, safeguard: 5, spikes: -7,
+};
+const BOOST_MULTIPLIER = { '-6': -3.3, '-5': -3.15, '-4': -3, '-3': -2.5, '-2': -2, '-1': -1, 0: 0, 1: 1, 2: 2, 3: 2.5, 4: 3, 5: 3.15, 6: 3.3 };
+// Values become win chances with poke-engine's MCTS squash.
+const squash = score => 1 / (1 + Math.exp(-0.0125 * score));
+
+function evaluatePoison(pokemon, base) {
+  return ['guts', 'marvelscale'].includes(pokemon.ability) ? 10 : base;
+}
+
+function evaluateBurn(battle, pokemon) {
+  if (['guts', 'marvelscale'].includes(pokemon.ability)) return -2 * EVAL.burned;
+  let physical = pokemon.moveSlots.filter(slot => battle.dex.moves.get(slot.id).category === 'Physical').length;
+  if (pokemon.storedStats.spa > pokemon.storedStats.atk) physical /= 2;
+  return physical * EVAL.burned;
+}
+
+function evaluatePokemon(battle, pokemon) {
+  let score = EVAL.hp * pokemon.hp / pokemon.maxhp;
+  switch (pokemon.status) {
+    case 'brn': score += evaluateBurn(battle, pokemon); break;
+    case 'frz': score += EVAL.frozen; break;
+    case 'slp': score += EVAL.asleep; break;
+    case 'par': score += EVAL.paralyzed; break;
+    case 'tox': score += evaluatePoison(pokemon, EVAL.toxic); break;
+    case 'psn': score += evaluatePoison(pokemon, EVAL.poisoned); break;
+    default: break;
+  }
+  if (pokemon.item) score += EVAL.item;
+  return Math.max(0, score) + EVAL.alive;
+}
+
+function evaluateSide(battle, side) {
+  let score = 0;
+  const spikes = Number(side.sideConditions.spikes?.layers) || 0;
+  for (const pokemon of side.pokemon) {
+    if (pokemon.fainted || pokemon.hp <= 0) continue;
+    score += evaluatePokemon(battle, pokemon);
+    const grounded = !pokemon.hasType('Flying') && pokemon.ability !== 'levitate';
+    if (spikes && grounded) score += spikes * EVAL.spikes;
+  }
+  const active = side.active[0];
+  if (active && !active.fainted) {
+    if (active.volatiles.leechseed) score += EVAL.leechSeed;
+    if (active.volatiles.substitute) score += EVAL.substitute;
+    if (active.volatiles.confusion) score += EVAL.confusion;
+    for (const [stat, weight] of Object.entries(EVAL.boosts)) {
+      score += (BOOST_MULTIPLIER[active.boosts[stat] || 0] || 0) * weight;
+    }
+  }
+  if (side.sideConditions.reflect) score += EVAL.reflect;
+  if (side.sideConditions.lightscreen) score += EVAL.lightScreen;
+  if (side.sideConditions.safeguard) score += EVAL.safeguard;
+  return score;
+}
+
+// The position's value for `side` (0 = lost, 1 = won).
+export function evaluateBattle(battle, side) {
+  if (battle.ended) {
+    if (!battle.winner) return 0.5;
+    return battle.winner === side.name ? 1 : 0;
+  }
+  return squash(evaluateSide(battle, side) - evaluateSide(battle, side.foe));
+}
+
+// ---- Legal options, read from Showdown's own request ------------------------------------------
+// [] when the side has nothing to decide (it is waiting for the other side).
+export function legalOptions(side) {
+  const request = side.activeRequest;
+  if (!request || request.wait) return [];
+  const bench = (request.side?.pokemon || [])
+    .map((pokemon, index) => ({ pokemon, slot: index + 1 }))
+    .filter(({ pokemon }) => !pokemon.active && !String(pokemon.condition).endsWith(' fnt'))
+    .map(({ slot }) => `switch ${slot}`);
+  if (request.forceSwitch?.some(Boolean)) return bench;
+  const active = request.active?.[0];
+  const moves = (active?.moves || [])
+    .map((move, index) => ({ move, index }))
+    .filter(({ move }) => !move.disabled && move.pp !== 0)
+    .map(({ index }) => `move ${index + 1}`);
+  const switches = active?.trapped ? [] : bench;
+  const options = [...moves, ...switches];
+  return options.length ? options : ['default'];
+}
+
+// Makes a choice in a cloned battle; an option Showdown refuses (a hidden trap) falls back to 'default'.
+function choose(battle, sideId, option) {
+  if (battle.choose(sideId, option)) return;
+  battle[sideId].clearChoice();
+  battle.choose(sideId, 'default');
+}
+
+// ---- Decoupled UCT ----------------------------------------------------------------------------
+class SearchNode {
+  constructor() {
+    this.visits = 0;
+    this.stats = { p1: new Map(), p2: new Map() };
+    this.children = new Map();
+  }
+
+  // UCB1 over the options legal right now (open-loop search: they can change between visits).
+  select(sideId, options, exploration) {
+    if (!options.length) return null;
+    const stats = this.stats[sideId];
+    const unvisited = options.filter(option => !stats.get(option)?.visits);
+    if (unvisited.length) return unvisited[Math.floor(Math.random() * unvisited.length)];
+    const logVisits = Math.log(Math.max(1, this.visits));
+    let best = options[0];
+    let bestScore = -Infinity;
+    for (const option of options) {
+      const { visits, total } = stats.get(option);
+      const score = total / visits + exploration * Math.sqrt(logVisits / visits);
+      if (score > bestScore) { bestScore = score; best = option; }
+    }
+    return best;
+  }
+
+  record(sideId, option, value) {
+    if (option === null) return;
+    const entry = this.stats[sideId].get(option) || { visits: 0, total: 0 };
+    entry.visits += 1;
+    entry.total += value;
+    this.stats[sideId].set(option, entry);
+  }
+
+  child(key) {
+    let node = this.children.get(key);
+    if (!node) { node = new SearchNode(); this.children.set(key, node); }
+    return node;
+  }
+}
+
+// The live battle as JSON, without its log (clones do not need it, and a long log trips
+// Showdown's runaway-event guard in a deserialized battle).
+function snapshot(battle) {
+  const log = battle.log;
+  battle.log = [];
+  try {
+    return JSON.stringify(battle.toJSON());
+  } finally {
+    battle.log = log;
+  }
+}
+
+// A copy of the battle for the player's browser to search on. The random generator's state and
+// seed are replaced (they would let a reader predict the real battle's rolls) and the logs are
+// dropped (the input log holds the seed), as are choices already made this turn. It does show the
+// trainer's whole team, which the browser needs to simulate it.
+export function snapshotForClient(battle) {
+  const choices = battle.sides.map(side => side.choice);
+  let json;
+  try {
+    for (const side of battle.sides) side.clearChoice();
+    json = JSON.parse(snapshot(battle));
+  } finally {
+    battle.sides.forEach((side, index) => { side.choice = choices[index]; });
+  }
+  json.prng = PRNG.generateSeed();
+  json.prngSeed = PRNG.generateSeed();
+  json.inputLog = [];
+  json.messageLog = [];
+  json.log = [];
+  return json;
+}
+
+// The browser's entry point: the search on a snapshot made by snapshotForClient.
+export function chooseSearchActionFromSnapshot(json, sideId = 'p2', settings = SEARCH_SETTINGS) {
+  const battle = Battle.fromJSON(json);
+  battle.send = () => {};
+  return chooseSearchAction(battle, sideId, settings);
+}
+
+function cloneForSearch(rootJson) {
+  const clone = Battle.fromJSON(rootJson);
+  clone.send = () => {};
+  clone.prng = new clone.prng.constructor(); // fresh random seed: the AI cannot foresee the real rolls
+  for (const side of clone.sides) side.clearChoice(); // nor see the choice the player already made
+  return clone;
+}
+
+// Early stop: no other option can reach the share of the best option's visits needed to be a
+// candidate for the final pick, even if every remaining iteration went to it.
+function decided(stats, options, remaining, share) {
+  const visits = options.map(option => stats.get(option)?.visits || 0).sort((a, b) => b - a);
+  return visits[1] + remaining < visits[0] * share;
+}
+
+// Runs the search and returns the option the AI side should send to the live battle.
+export function chooseSearchAction(battle, sideId = 'p2', settings = SEARCH_SETTINGS) {
+  const rootOptions = legalOptions(battle[sideId]);
+  if (rootOptions.length <= 1) return rootOptions[0] || 'default';
+
+  const foeId = sideId === 'p1' ? 'p2' : 'p1';
+  const rootJson = snapshot(battle);
+  const root = new SearchNode();
+  const started = performance.now();
+  const rootStats = root.stats[sideId];
+  const budget = Math.max(settings.iterations, rootOptions.length);
+  let iterations = 0;
+  for (; iterations < budget; iterations += 1) {
+    if (iterations >= rootOptions.length) {
+      if (performance.now() - started >= settings.timeMs) break;
+      if (iterations % 16 === 0 && decided(rootStats, rootOptions, budget - iterations, settings.candidateShare)) break;
+    }
+    const sim = cloneForSearch(rootJson);
+    const path = [];
+    let node = root;
+    for (let depth = 0; depth < settings.maxDepth && !sim.ended; depth += 1) {
+      const options = { p1: legalOptions(sim.p1), p2: legalOptions(sim.p2) };
+      if (depth === 0) options[sideId] = options[sideId].filter(option => rootOptions.includes(option));
+      if (!options.p1.length && !options.p2.length) break;
+      const picks = {
+        p1: node.select('p1', options.p1, settings.exploration),
+        p2: node.select('p2', options.p2, settings.exploration),
+      };
+      try {
+        if (picks.p1 !== null) choose(sim, 'p1', picks.p1);
+        if (picks.p2 !== null) choose(sim, 'p2', picks.p2);
+      } catch {
+        break; // a simulator error ends this rollout; it is scored where it stopped
+      }
+      path.push({ node, picks });
+      node = node.child(`${picks.p1}|${picks.p2}`);
+    }
+    const value = evaluateBattle(sim, sim[sideId]);
+    for (const { node: visited, picks } of path) {
+      visited.visits += 1;
+      visited.record(sideId, picks[sideId], value);
+      visited.record(foeId, picks[foeId], 1 - value);
+    }
+  }
+
+  const choice = finalPick(root.stats[sideId], rootOptions, settings.candidateShare);
+  if (settings.log) {
+    const elapsed = Math.round(performance.now() - started);
+    console.log(`[ai] ${choice} after ${iterations}/${budget} simulations in ${elapsed} ms`);
+  }
+  return choice;
+}
+
+// Foul Play's final pick: visit share, keep >= 75% of the best, weighted random among those.
+function finalPick(stats, rootOptions, candidateShare) {
+  const policy = rootOptions
+    .map(option => ({ option, visits: stats.get(option)?.visits || 0 }))
+    .filter(entry => entry.visits > 0);
+  if (!policy.length) return rootOptions[0];
+  const top = Math.max(...policy.map(entry => entry.visits));
+  const candidates = policy.filter(entry => entry.visits >= top * candidateShare);
+  let roll = Math.random() * candidates.reduce((sum, entry) => sum + entry.visits, 0);
+  for (const entry of candidates) {
+    roll -= entry.visits;
+    if (roll <= 0) return entry.option;
+  }
+  return candidates[0].option;
+}
