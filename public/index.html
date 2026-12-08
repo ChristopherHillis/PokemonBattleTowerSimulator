@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#111a24">
   <title>Battle Tower — Hoenn '03</title>
-  <link rel="stylesheet" href="/styles.css?v=0.5.5">
+  <link rel="stylesheet" href="/styles.css?v=0.5.7">
 </head>
 
 <body>
@@ -18,7 +18,6 @@
     </a>
     <div class="topbar-right">
       <span class="rules-pill"><span id="rule-level">LEVEL 50</span> <i></i> SINGLES 6V6</span>
-      <span class="version-mark">SIMULATOR <b>0.3</b></span>
       <button id="settings-button" class="settings-button" type="button" aria-haspopup="dialog"
         aria-controls="settings-dialog">SETTINGS</button>
     </div>
@@ -50,14 +49,6 @@
         </div>
         <div id="history-list" class="history-list"></div>
       </section>
-      <div class="page-heading">
-        <div>
-          <div class="eyebrow"> TRAINER PREPARATION</div>
-          <h1>Build your <em>team</em></h1>
-          <p class="heading-copy">Build a team of up to six Pokémon before stepping onto the floor.</p>
-        </div>
-      </div>
-
       <div class="builder-grid">
         <aside class="roster-panel panel">
           <div class="panel-topline">
@@ -171,8 +162,6 @@
                 </label><select id="ability-select" class="select-control"></select>
                 <div id="ability-detail" class="choice-detail"></div>
               </div>
-              <label class="field-block"><span class="field-label">NATURE <span>25 TOTAL</span></span><select
-                  id="nature-select" class="select-control"></select></label>
             </div>
 
             <div class="moves-section">
@@ -184,11 +173,16 @@
 
             <div class="stats-section">
               <div class="subsection-heading"><span class="subsection-number">02</span>
-                <h3>EFFORT VALUES</h3><span id="ev-total" class="ev-total">0 / 508 EVS</span>
+                <h3>EVS &amp; NATURE</h3>
+                <label class="nature-field"><span class="field-label">NATURE</span><select id="nature-select"
+                    class="select-control" aria-label="Nature"></select></label>
+                <span id="ev-total" class="ev-total">0 / 508 EVS</span>
+              </div>
+              <div class="ev-columns" aria-hidden="true">
+                <div class="ev-columns-half"><span>STAT</span><span>EVS · DRAG OR TYPE</span><span></span><span class="calculated-stats-heading">LV. 50</span></div>
+                <div class="ev-columns-half"><span>STAT</span><span>EVS · DRAG OR TYPE</span><span></span><span class="calculated-stats-heading">LV. 50</span></div>
               </div>
               <div id="ev-list" class="ev-list"></div>
-              <div class="calculated-stats-heading">LEVEL 50 STATS AFTER EVS &amp; NATURE</div>
-              <div id="calculated-stats" class="calculated-stats"></div>
             </div>
           </div>
           <div id="editor-empty" class="editor-empty" hidden>Add a Pokémon to this team to edit its details.</div>
@@ -362,17 +356,17 @@
     </div>
     <label class="settings-control settings-volume" for="sfx-volume"><span><b>Sound effects</b><small>Pokémon cries on
           entry and faint.</small></span><span class="volume-input"><input id="sfx-volume" type="range" min="0"
-          max="100" step="1"><output id="sfx-volume-value" for="sfx-volume">55%</output></span></label>
+          max="100" step="1"><output id="sfx-volume-value" for="sfx-volume">25%</output></span></label>
     <label class="settings-control settings-volume" for="music-volume"><span><b>Battle music</b><small>Random local
           theme during each battle.</small></span><span class="volume-input"><input id="music-volume" type="range"
-          min="0" max="100" step="1"><output id="music-volume-value" for="music-volume">35%</output></span></label>
+          min="0" max="100" step="1"><output id="music-volume-value" for="music-volume">25%</output></span></label>
     <p class="settings-note">Changes are saved in this browser.</p>
   </dialog>
   <div id="toast" class="toast" role="status" hidden></div>
   <script>window.$ = { easing: {}, fx: { off: false } }; window.Config = { routes: { client: window.location.host } };</script>
   <script src="/vendor/showdown/battle-animations.js"></script>
   <script src="/vendor/showdown/battle-animations-moves.js"></script>
-  <script type="module" src="/app.js?v=0.5.7"></script>
+  <script type="module" src="/app.js?v=0.5.11"></script>
 </body>
 
 </html>

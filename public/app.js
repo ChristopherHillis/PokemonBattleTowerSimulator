@@ -77,25 +77,28 @@ const SAMPLE_TEAM = [
   ivs: perfectIvs(),
 }));
 
+// Volume (0-100) until the player changes it in Settings; the choice is then saved in the browser.
+const DEFAULT_VOLUME = 25;
+
 function savedSfxVolume() {
   try {
     const stored = localStorage.getItem('tower-sfx-volume');
-    if (stored === null) return 55;
+    if (stored === null) return DEFAULT_VOLUME;
     const saved = Number(stored);
-    return Number.isFinite(saved) ? Math.min(100, Math.max(0, saved)) : 55;
+    return Number.isFinite(saved) ? Math.min(100, Math.max(0, saved)) : DEFAULT_VOLUME;
   } catch {
-    return 55;
+    return DEFAULT_VOLUME;
   }
 }
 
 function savedMusicVolume() {
   try {
     const stored = localStorage.getItem('tower-music-volume');
-    if (stored === null) return 35;
+    if (stored === null) return DEFAULT_VOLUME;
     const saved = Number(stored);
-    return Number.isFinite(saved) ? Math.min(100, Math.max(0, saved)) : 35;
+    return Number.isFinite(saved) ? Math.min(100, Math.max(0, saved)) : DEFAULT_VOLUME;
   } catch {
-    return 35;
+    return DEFAULT_VOLUME;
   }
 }
 
@@ -919,7 +922,7 @@ async function renderEditor() {
 
   $('#nickname-input').value = set.name;
   $('#editor-level').textContent = String(battleLevel);
-  $('.calculated-stats-heading').textContent = `LEVEL ${battleLevel} STATS AFTER EVS & NATURE`;
+  document.querySelectorAll('.calculated-stats-heading').forEach(heading => { heading.textContent = `LV. ${battleLevel}`; });
   $('#shiny-toggle').checked = set.shiny;
   setPokemonSprite($('#editor-sprite'), { ...species, shiny: set.shiny });
   $('#editor-number').textContent = `#${String(species.num).padStart(3, '0')}`;
@@ -1373,15 +1376,34 @@ function handleMovePickerKey(event) {
   }
 }
 
+// The most EVs `stat` can take with the other stats as they are (252 each, 508 in total).
+function maxEvFor(set, stat) {
+  const otherTotal = Object.entries(set.evs)
+    .filter(([otherStat]) => otherStat !== stat)
+    .reduce((total, [, value]) => total + Number(value || 0), 0);
+  return Math.min(MAX_STAT_EV, Math.max(0, MAX_TOTAL_EV - otherTotal));
+}
+
+// Each stat is one row: a slider (drag to either end for 0 or the most it can take), an exact
+// number box, and the resulting stat. The slider track past what the 508 total allows is dimmed.
 function renderEvs(set) {
   const evList = $('#ev-list');
   evList.replaceChildren();
-  for (const [stat, label] of STATS) {
-    const wrapper = document.createElement('div');
-    wrapper.className = 'ev-control';
+  const rows = STATS.map(([stat, label]) => {
+    const row = document.createElement('div');
+    row.className = 'ev-row';
+    row.dataset.stat = stat;
     const caption = document.createElement('label');
+    caption.className = 'ev-label';
     caption.htmlFor = `ev-${stat}`;
     caption.textContent = label;
+    const slider = document.createElement('input');
+    slider.className = 'ev-slider';
+    slider.type = 'range';
+    slider.min = '0';
+    slider.max = String(MAX_STAT_EV);
+    slider.step = '4'; // 4 EVs = 1 stat point
+    slider.setAttribute('aria-label', `${label} EVs`);
     const input = document.createElement('input');
     input.id = `ev-${stat}`;
     input.className = 'ev-input';
@@ -1389,23 +1411,39 @@ function renderEvs(set) {
     input.min = '0';
     input.max = String(MAX_STAT_EV);
     input.step = '1';
-    input.value = String(set.evs[stat] || 0);
-    input.addEventListener('input', () => {
-      const requested = Number(input.value);
-      const otherTotal = Object.entries(set.evs)
-        .filter(([otherStat]) => otherStat !== stat)
-        .reduce((total, [, value]) => total + Number(value || 0), 0);
-      const maxForStat = Math.min(MAX_STAT_EV, Math.max(0, MAX_TOTAL_EV - otherTotal));
-      const value = Number.isFinite(requested) ? Math.min(maxForStat, Math.max(0, Math.trunc(requested))) : 0;
+    const final = document.createElement('span');
+    final.className = 'ev-final';
+    const apply = requested => {
+      const value = Number.isFinite(requested) ? Math.min(maxEvFor(set, stat), Math.max(0, Math.trunc(requested))) : 0;
       set.evs[stat] = value;
-      input.value = String(value);
+      syncEvRows(set);
       renderEvTotal(set);
       renderCalculatedStats(set, getSpecies(set));
-    });
-    wrapper.append(caption, input);
-    evList.append(wrapper);
-  }
+    };
+    slider.addEventListener('input', () => apply(Number(slider.value)));
+    input.addEventListener('input', () => apply(Number(input.value)));
+    // Leaving an empty box shows the 0 it stands for.
+    input.addEventListener('blur', () => { input.value = String(set.evs[stat] || 0); });
+    row.append(caption, slider, input, final);
+    return row;
+  });
+  evList.append(...rows);
+  syncEvRows(set);
   renderEvTotal(set);
+}
+
+function syncEvRows(set) {
+  for (const row of $('#ev-list').querySelectorAll('.ev-row')) {
+    const stat = row.dataset.stat;
+    const value = Number(set.evs[stat] || 0);
+    const slider = row.querySelector('.ev-slider');
+    const input = row.querySelector('.ev-input');
+    slider.value = String(value);
+    if (document.activeElement !== input || input.value !== '') input.value = String(value);
+    row.style.setProperty('--ev-fill', `${(value / MAX_STAT_EV) * 100}%`);
+    row.style.setProperty('--ev-cap', `${(maxEvFor(set, stat) / MAX_STAT_EV) * 100}%`);
+    row.classList.toggle('is-maxed', value > 0 && value >= maxEvFor(set, stat));
+  }
 }
 
 function renderEvTotal(set) {
@@ -1428,21 +1466,21 @@ function calculateLevelStats(set, species, level = levelFor('tower')) {
   }));
 }
 
+// The battle-level stat at the end of each EV row; ▲/▼ mark the stats the nature raises or lowers.
 function renderCalculatedStats(set, species) {
-  const container = $('#calculated-stats');
-  if (!container || !species) return;
+  if (!species) return;
   const level = levelFor(state.facility);
   const values = calculateLevelStats(set, species, level);
-  container.replaceChildren(...STATS.map(([stat, label]) => {
-    const chip = document.createElement('span');
-    chip.className = 'calculated-stat';
-    const name = document.createElement('span');
-    name.textContent = label;
-    const value = document.createElement('b');
-    value.textContent = String(values[stat]);
-    chip.append(name, value);
-    return chip;
-  }));
+  const nature = state.dex.natures.find(entry => toId(entry.name) === toId(set.nature));
+  for (const row of $('#ev-list').querySelectorAll('.ev-row')) {
+    const stat = row.dataset.stat;
+    const final = row.querySelector('.ev-final');
+    if (!final) continue;
+    const effect = nature?.plus === stat && nature?.minus !== stat ? 'plus' : nature?.minus === stat && nature?.plus !== stat ? 'minus' : '';
+    final.textContent = String(values[stat]);
+    final.className = `ev-final${effect ? ` nature-${effect}` : ''}`;
+    final.title = `Level ${level} ${STATS.find(([key]) => key === stat)?.[1] || stat}${effect === 'plus' ? ' (raised 10% by nature)' : effect === 'minus' ? ' (lowered 10% by nature)' : ''}`;
+  }
 }
 
 function closeItemPicker(returnFocus = false) {
@@ -3835,7 +3873,6 @@ async function changeFacility(facility) {
   const generatedTeamFacility = isGeneratedTeamFacility(facility);
   document.querySelector('.builder-grid').hidden = generatedTeamFacility;
   $('#random-facility-note').hidden = !generatedTeamFacility;
-  $('.page-heading').hidden = generatedTeamFacility;
   $('.mechanics-note').hidden = generatedTeamFacility;
   $('#team-tab').textContent = facility === 'metronome'
     ? 'METRONOME BATTLE'
@@ -4118,7 +4155,6 @@ function bindBattleEvents() {
     $('#history-screen').hidden = !history;
     $('#team-tab').hidden = isGeneratedFacility;
     document.querySelector('.builder-grid').hidden = history || isGeneratedFacility;
-    document.querySelector('.page-heading').hidden = isGeneratedFacility;
     $('#random-facility-note').hidden = !isGeneratedFacility || history;
     $('.mechanics-note').hidden = isGeneratedFacility;
     document.querySelector('.builder-bottom').hidden = history;
