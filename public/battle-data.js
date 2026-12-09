@@ -5,19 +5,32 @@
 
 const toId = text => String(text ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
+// ---- Generations ----------------------------------------------------------------------
+// Each generation is its own Battle Tower: its own Pokédex, rules, team builder, saves and history.
+export const GENERATIONS = [3, 4];
+export const DEFAULT_GENERATION = 3;
+export const GENERATION_INFO = {
+    3: { label: 'Gen 3', roman: 'III', region: 'Hoenn', year: '03' },
+    4: { label: 'Gen 4', roman: 'IV', region: 'Sinnoh', year: '06' },
+};
+export const generationOrDefault = value => {
+    const gen = Number(value);
+    return GENERATIONS.includes(gen) ? gen : DEFAULT_GENERATION;
+};
+
 // ---- Facilities ---------------------------------------------------------------------
 export const FACILITIES = ['tower', 'little-cup', 'randoms', 'metronome'];
 export const GENERATED_TEAM_FACILITIES = ['randoms', 'metronome'];
 export const isGeneratedTeamFacility = facility => GENERATED_TEAM_FACILITIES.includes(facility);
 export const FACILITY_INFO = {
-    tower: { label: 'Singles', level: 50, dexLabel: 'DEX', startLabel: 'ENTER THE TOWER' },
+    tower: { label: 'Singles', level: 100, dexLabel: 'DEX', startLabel: 'ENTER THE TOWER' },
     'little-cup': { label: 'Little Cup', level: 5, dexLabel: 'LITTLE CUP', startLabel: 'ENTER LITTLE CUP' },
-    randoms: { label: 'Randoms', level: 50, dexLabel: 'RANDOMS', startLabel: 'ENTER RANDOMS TOWER' },
-    metronome: { label: 'Metronome Tower', level: 50, dexLabel: 'METRONOME', startLabel: 'ENTER METRONOME TOWER' },
+    randoms: { label: 'Randoms', level: 100, dexLabel: 'RANDOMS', startLabel: 'ENTER RANDOMS TOWER' },
+    metronome: { label: 'Metronome Tower', level: 100, dexLabel: 'METRONOME', startLabel: 'ENTER METRONOME TOWER' },
 };
 export const facilityOrDefault = value => (FACILITIES.includes(value) ? value : 'tower');
 export const levelFor = facility => FACILITY_INFO[facilityOrDefault(facility)].level;
-// Every level a facility uses (50 for most, 5 for Little Cup); anything else is rejected.
+// Every level a facility uses (100 for most, 5 for Little Cup); anything else is rejected.
 export const BATTLE_LEVELS = [...new Set(Object.values(FACILITY_INFO).map(info => info.level))];
 
 // ---- Stats ---------------------------------------------------------------------------
@@ -33,9 +46,13 @@ export const STAT_NAMES = {
 };
 export const STAGE_STATS = ['atk', 'def', 'spa', 'spd', 'spe', 'accuracy', 'evasion'];
 export const MAX_IV = 31;
-// Gen 3 limits: 255 EVs in one stat, 508 across all six.
+// Gens 3-4, as Showdown validates them: 255 EVs in one stat, 510 across all six.
 export const MAX_STAT_EV = 255;
-export const MAX_TOTAL_EV = 508;
+export const MAX_TOTAL_EV = 510;
+// What the team builder counts to, as Showdown's team builder does: a stat gains 1 point per 4 EVs,
+// so 508 is the most that can raise stats (127 points). The last 2 of the 510 never add a point,
+// and teams arriving with 510 (imports, Smogon spreads) are still legal.
+export const BUILDER_EV_TOTAL = 508;
 // A new object every time, so callers can change theirs freely.
 export const perfectIvs = () => Object.fromEntries(STAT_KEYS.map(key => [key, MAX_IV]));
 export const statName = stat => STAT_NAMES[stat] || stat;
@@ -83,6 +100,9 @@ export const FIELD_EFFECTS = {
     lightscreen: { kind: 'screen', name: 'Light Screen' },
     safeguard: { kind: 'screen', name: 'Safeguard' },
     mist: { kind: 'screen', name: 'Mist' },
+    // Gen 4 side conditions, shown with the screens.
+    tailwind: { kind: 'screen', name: 'Tailwind' },
+    luckychant: { kind: 'screen', name: 'Lucky Chant' },
 };
 const fieldIds = kind => Object.keys(FIELD_EFFECTS).filter(id => FIELD_EFFECTS[id].kind === kind);
 export const HAZARD_IDS = fieldIds('hazard');
@@ -138,6 +158,7 @@ export const VOLATILE_EFFECTS = {
             if (move === 'whirlpool') return `${name} became trapped in the vortex!`;
             if (move === 'sandtomb') return `${name} became trapped by the quicksand!`;
             if (move === 'clamp') return `${of || 'The opponent'} clamped down on ${name}!`;
+            if (move === 'magmastorm') return `${name} became trapped by swirling magma!`;
             return `${name} was squeezed by ${of || 'its opponent'}!`;
         },
         end: (name, parts) => `${name} was freed from ${effectName(parts[3])}!`,
@@ -259,6 +280,47 @@ export const VOLATILE_EFFECTS = {
         chip: ['Mimic', 'good'], title: 'Copied a move with Mimic.',
         start: (name, parts) => `${name} learned ${parts[4] || 'a move'}!`,
     },
+    // ---- Gen 4 effects.
+    magnetrise: {
+        chip: ['Magnet Rise', 'good'], title: 'Levitating: immune to Ground-type moves.',
+        start: name => `${name} levitated with electromagnetism!`,
+        end: name => `${name}'s electromagnetism wore off!`,
+    },
+    aquaring: {
+        chip: ['Aqua Ring', 'good'], title: 'Restores 1/16 of its max HP every turn.',
+        start: name => `${name} surrounded itself with a veil of water!`,
+    },
+    embargo: {
+        chip: ['Embargo', 'bad'], title: "Can't use its held item.",
+        float: 'EMBARGO!',
+        start: name => `${name} can't use items anymore!`,
+        end: name => `${name} can use items again!`,
+    },
+    healblock: {
+        chip: ['Heal Block', 'bad'], title: "Can't restore its HP.",
+        float: 'HEAL BLOCK!',
+        start: name => `${name} was prevented from healing!`,
+        end: name => `${name}'s Heal Block wore off!`,
+        cant: (name, move) => `${name} can't use ${move || 'that move'} because of Heal Block!`,
+    },
+    gastroacid: {
+        chip: ['Ability suppressed', 'bad'], title: 'Its Ability does nothing.',
+        start: name => `${name}'s Ability was suppressed!`,
+    },
+    powertrick: {
+        chip: ['Power Trick', 'neutral'], title: 'Its Attack and Defense are swapped.',
+        start: name => `${name} switched its Attack and Defense!`,
+        end: name => `${name} switched its Attack and Defense back!`,
+    },
+    slowstart: {
+        chip: ['Slow Start', 'bad'], title: 'Attack and Speed are halved for five turns.',
+        start: name => `${name} can't get it going!`,
+        end: name => `${name} finally got its act together!`,
+    },
+    miracleeye: {
+        chip: ['Miracle Eye', 'bad'], title: 'Identified: evasion is ignored and Dark immunities are removed.',
+        start: name => `${name} was identified!`,
+    },
     substitute: {
         chip: null,
         visual: 'substitute',
@@ -298,6 +360,9 @@ export const VOLATILE_EFFECTS = {
     followme: {
         chip: ['Follow Me', 'good'], title: 'Draws attacks to itself this turn.', kind: 'turn',
     },
+    roost: {
+        chip: ['Landed', 'neutral'], title: 'Roosting: loses its Flying type until the end of the turn.', kind: 'turn',
+    },
     // ---- Move statuses: until this Pokémon moves again.
     destinybond: {
         chip: ['Destiny Bond', 'good'], title: 'If knocked out before it moves again, the attacker faints too.', kind: 'move',
@@ -330,14 +395,14 @@ export function volatileChip(id, value) {
 // effects, Transform/Mimic, and the turn/move statuses.
 const NOT_BATON_PASSED = new Set([
     'encore', 'torment', 'disable', 'yawn', 'nightmare', 'attract', 'foresight', 'imprison',
-    'flashfire', 'stockpile', 'transform', 'mimic', 'mustrecharge',
+    'flashfire', 'stockpile', 'transform', 'mimic', 'mustrecharge', 'slowstart', 'miracleeye',
 ]);
 export function batonPassVolatiles(volatiles = {}) {
     return Object.fromEntries(Object.entries(volatiles).filter(([id, value]) =>
         isVolatileActive(value) && !NOT_BATON_PASSED.has(id) && !VOLATILE_EFFECTS[id]?.kind));
 }
 
-const PARTIAL_TRAP_MOVES = new Set(['bind', 'clamp', 'firespin', 'sandtomb', 'whirlpool', 'wrap']);
+const PARTIAL_TRAP_MOVES = new Set(['bind', 'clamp', 'firespin', 'magmastorm', 'sandtomb', 'whirlpool', 'wrap']);
 
 // Which volatile a log line turns on or off, the way Showdown's client reads it:
 // { id, value } (value false = removed) or null. The Pokémon is always parts[2].
@@ -392,14 +457,27 @@ export const moveDisplayName = move => {
 };
 
 // ---- Forme sprites -------------------------------------------------------------------
-// Castform formes share one sprite; Deoxys has local form-specific animation sprites.
+// Castform formes share one sprite; other formes have their own local animation sprites, named the
+// way Pokémon Showdown names them ('rotom-heat.gif'), and fall back to the base sprite.
+const FORMES_WITH_SPRITES = {
+    deoxys: ['attack', 'defense', 'speed'],
+    rotom: ['heat', 'wash', 'frost', 'fan', 'mow'],
+    wormadam: ['sandy', 'trash'],
+    giratina: ['origin'],
+    shaymin: ['sky'],
+    cherrim: ['sunshine'],
+    arceus: [
+        'bug', 'dark', 'dragon', 'electric', 'fighting', 'fire', 'flying', 'ghost', 'grass',
+        'ground', 'ice', 'poison', 'psychic', 'rock', 'steel', 'water',
+    ],
+};
 export const SPRITE_FORME_BASES = {
     castformsunny: 'castform', castformrainy: 'castform', castformsnowy: 'castform',
-    deoxysattack: 'deoxys', deoxysdefense: 'deoxys', deoxysspeed: 'deoxys',
+    ...Object.fromEntries(Object.entries(FORMES_WITH_SPRITES)
+        .flatMap(([base, formes]) => formes.map(forme => [`${base}${forme}`, base]))),
 };
-const SPRITE_FORME_FILES = {
-    deoxysattack: 'deoxys-attack', deoxysdefense: 'deoxys-defense', deoxysspeed: 'deoxys-speed',
-};
+const SPRITE_FORME_FILES = Object.fromEntries(Object.entries(FORMES_WITH_SPRITES)
+    .flatMap(([base, formes]) => formes.map(forme => [`${base}${forme}`, `${base}-${forme}`])));
 export function spriteFileId(speciesId) {
     return SPRITE_FORME_FILES[speciesId] || SPRITE_FORME_BASES[speciesId] || speciesId;
 }
@@ -432,6 +510,11 @@ export const HP_STAT_ORDER = ['hp', 'atk', 'def', 'spe', 'spa', 'spd'];
 export const PHYSICAL_TYPES_GEN3 = new Set([
     'Normal', 'Fighting', 'Flying', 'Poison', 'Ground', 'Rock', 'Bug', 'Ghost', 'Steel',
 ]);
+// From Gen 4 each move has its own category, and Hidden Power is always Special.
+export const hiddenPowerCategory = (type, gen = 3) => {
+    if (gen >= 4) return 'Special';
+    return PHYSICAL_TYPES_GEN3.has(type) ? 'Physical' : 'Special';
+};
 
 // Canonical max-power (70) IV spreads. Every other stat stays at 31.
 export const HP_PRESET_IVS = Object.freeze({

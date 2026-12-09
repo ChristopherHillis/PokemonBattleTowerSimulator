@@ -91,6 +91,15 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .brand-mark span { position: absolute; z-index: 1; width: 5px; height: 5px; border: 1px solid var(--acid); border-radius: 50%; background: #111a23; }
 .brand-name { font: 700 14px var(--display); letter-spacing: .13em; }
 .brand-name span { margin-left: 4px; color: var(--acid); }
+/* Generation switch beside the brand: each generation is its own tower (Gen 3 by default). */
+.brand-group { display: flex; align-items: center; gap: 18px; }
+.generation-switch { display: flex; gap: 6px; }
+.generation-button { padding: 7px 10px; border: 1px solid rgba(134,154,165,.22); background: #192630; color: #aab5b0; font: 9px var(--mono); letter-spacing: .09em; cursor: pointer; }
+.generation-button:hover { border-color: rgba(196,238,118,.55); }
+.generation-button.selected { border-color: rgba(196,238,118,.55); background: rgba(196,238,118,.1); color: var(--acid); box-shadow: inset 0 0 0 1px rgba(196,238,118,.12); }
+.generation-button:focus-visible { outline: 1px solid var(--acid); outline-offset: 2px; }
+/* A battle belongs to one generation: the switch rests until the player is back in the builder. */
+body.battle-view-active .generation-switch { opacity: .45; pointer-events: none; }
 .version-mark, .rules-pill { font: 10px var(--mono); letter-spacing: .09em; }
 .log-live i { width: 6px; height: 6px; border-radius: 50%; background: var(--acid); box-shadow: 0 0 9px rgba(196, 238, 118, .45); }
 .topbar-divider { color: #4a5a64; }
@@ -431,6 +440,9 @@ h1 em { color: var(--acid); font-weight: 500; font-style: normal; }
 .field-screen-reflect { border-color: rgba(112,196,237,.5); color: #a9ddf7; }
 .field-screen-lightscreen { border-color: rgba(229,198,80,.5); color: #f4dc8c; }
 .field-screen-auroraveil, .field-screen-safeguard, .field-screen-mist { border-color: rgba(164,218,242,.5); color: #b8e5f4; }
+.field-screen-tailwind { border-color: rgba(157,169,230,.55); color: #c0caff; }
+.field-screen-luckychant { border-color: rgba(131,189,114,.55); color: #b5ef98; }
+.field-gravity { border-color: rgba(181,120,195,.6); color: #e3a2f5; }
 .turn-badge { color: #87949b; font: 9px var(--mono); letter-spacing: .1em; }
 .turn-badge b { margin-left: 5px; color: var(--acid); font-size: 11px; font-weight: 400; }
 .arena { min-height: 350px; overflow: hidden; position: relative; display: grid; grid-template-rows: 1fr 1fr; background-color: #1a2932; background-image: var(--arena-background, linear-gradient(180deg, #1d2c34 0%, #233a3c 48%, #253b3c 49%, #1a2932 100%)); background-position: center; background-size: cover; }
@@ -719,6 +731,9 @@ body.hover-cards-suppressed .battle-mon-info:hover ~ .battle-stat-tooltip { disp
 @media (max-width: 520px) {
   .topbar { padding: 0 13px; }
   .brand-name { font-size: 12px; }
+  .brand-group { gap: 10px; }
+  .brand-mark { display: none; }
+  .generation-button { padding: 6px 7px; font-size: 8px; }
   .rules-pill { padding: 7px; font-size: 8px; }
   main { padding: 25px 12px 30px; }
   .page-heading { margin-bottom: 19px; }

@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createGeneration } from './lib/generation.js';
+import { levelFor } from './public/battle-data.js';
 
 const app = await readFile(new URL('./public/app.js', import.meta.url), 'utf8');
-const server = await readFile(new URL('./server.js', import.meta.url), 'utf8');
 const extract = (source, start, end) => {
   const startIndex = source.indexOf(start);
   const endIndex = source.indexOf(end, startIndex);
@@ -33,14 +36,16 @@ const context = vm.createContext({
   },
   showToast() {},
   getSpecies(mon) { return { name: mon.species }; },
+  isGeneratedTeamFacility: facility => ['randoms', 'metronome'].includes(facility),
+  levelFor,
 });
-const saveHelpers = extract(app, 'const saveKey =', '\nconst savedFacility =');
+const saveHelpers = extract(app, 'const genPrefix =', '\n// Generation 3 unless');
 const runHelpers = extract(app, 'function currentFloor()', '\n// ---- Hidden Power');
 vm.runInContext(`const SAVE_VERSION = 2; const MAX_HISTORY = 50; ${saveHelpers}\n${runHelpers}`, context);
 
 for (const facility of ['tower', 'little-cup', 'randoms']) {
   state.facility = facility;
-  state.save = context.loadSave(facility);
+  state.save = context.loadSave(facility, 3);
   assert.equal(state.save.runActive, false);
   assert.equal(storage.has(`tower-save-v2-${facility}`), false, 'loading a save does not write');
 
@@ -57,8 +62,17 @@ assert.deepEqual(
   'each facility has an independent browser save',
 );
 
+// Generation 4 is a separate tower: its own keys, and nothing it does touches Generation 3's saves.
+state.save = context.loadSave('tower', 4);
+assert.equal(state.save.floor, 1, 'a new generation starts at Floor 1');
+context.recordBattleResult('You', 'You');
+assert.equal(context.loadSave('tower', 4).floor, 2, 'Generation 4 keeps its own checkpoint');
+assert.ok(storage.has('tower-g4-save-v2-tower'), 'Generation 4 saves under its own key');
+assert.equal(context.loadSave('tower', 3).floor, 2, "Generation 3's checkpoint is unchanged");
+storage.delete('tower-g4-save-v2-tower');
+
 state.facility = 'tower';
-state.save = context.loadSave('tower');
+state.save = context.loadSave('tower', 3);
 state.battleFloor = 2;
 const beforeDraw = storage.get('tower-save-v2-tower');
 assert.equal(context.recordBattleResult(null, 'You'), null, 'a draw has no decided winner');
@@ -78,13 +92,13 @@ const legacyKey = 'tower-save-v2-little-cup';
 storage.set(legacyKey, JSON.stringify({
   version: 2, floor: 4, team: state.team, battleInProgress: true,
 }));
-assert.equal(context.loadSave('little-cup').runActive, true, 'older active checkpoints remain resumable');
+assert.equal(context.loadSave('little-cup', 3).runActive, true, 'older active checkpoints remain resumable');
 
-const friendship = extract(server, 'function withMaxFriendship(team)', '\nfunction ');
-const serverContext = vm.createContext({});
-vm.runInContext(`${friendship}\nthis.withMaxFriendship = withMaxFriendship;`, serverContext);
-const normalized = serverContext.withMaxFriendship([{ species: 'Pikachu', happiness: 0 }]);
-assert.equal(normalized[0].happiness, 255);
+const root = path.dirname(fileURLToPath(import.meta.url));
+for (const gen of [3, 4]) {
+  const normalized = createGeneration(gen, { root }).prepareBattleTeam([{ species: 'Pikachu', happiness: 0 }]);
+  assert.equal(normalized[0].happiness, 255, `Generation ${gen} battles use maximum friendship`);
+}
 
 assert.doesNotMatch(
   extract(app, 'async function startBattle()', '\nasync function submitChoice'),
@@ -93,4 +107,4 @@ assert.doesNotMatch(
 );
 assert.doesNotMatch(app, /function persistTeam\(/, 'team edits do not checkpoint progress');
 
-console.log('PASS: independent facility checkpoints, winner-only saves, resumable reloads, run closure, and max friendship.');
+console.log('PASS: independent generation and facility checkpoints, winner-only saves, resumable reloads, run closure, and max friendship.');

@@ -1,5 +1,5 @@
 // Opponent AI, heuristic: the trainer logic this simulator used before the search AI, inspired by
-// the Gen 3 Battle Tower's scripted trainers. It scores each move from the simulator's own damage
+// the Battle Tower's scripted trainers. It scores each move from the simulator's own damage
 // calculation and its effects, and switches when another Pokémon is clearly better placed.
 //
 // It costs almost no CPU, so it is the fallback whenever the search AI cannot run: the browser
@@ -8,11 +8,10 @@
 // It knows the player's whole team (as the Battle Tower trainers did), but never the action the
 // player has already chosen this turn.
 
-import Showdown from 'pokemon-showdown';
-import { HAZARD_IDS, PHYSICAL_TYPES_GEN3 } from '../public/battle-data.js';
+import { HAZARD_IDS, hiddenPowerCategory } from '../public/battle-data.js';
 
-const { Dex } = Showdown;
-const dex = Dex.mod('gen3');
+// Every lookup uses the battle's own data (battle.dex), so the AI plays each generation's mechanics.
+const dexOf = pokemon => pokemon.battle.dex;
 
 function pickRandom(itemsList) {
   return itemsList[Math.floor(Math.random() * itemsList.length)];
@@ -21,7 +20,7 @@ function pickRandom(itemsList) {
 // Same as dex.moves.get(), but Hidden Power reports the type/power/category this particular
 // Pokémon's IVs give it (the AI would otherwise see a Normal-type, 0-power move).
 function moveDataFor(pokemon, moveId) {
-  const data = dex.moves.get(moveId);
+  const data = dexOf(pokemon).moves.get(moveId);
   if (moveId !== 'hiddenpower' || !data.exists) return data;
   const type = pokemon.hpType || 'Dark';
   return {
@@ -29,7 +28,7 @@ function moveDataFor(pokemon, moveId) {
     exists: data.exists,
     type,
     basePower: pokemon.hpPower || 70,
-    category: PHYSICAL_TYPES_GEN3.has(type) ? 'Physical' : 'Special',
+    category: hiddenPowerCategory(type, pokemon.battle.gen),
   };
 }
 
@@ -101,7 +100,7 @@ function weatherAffinity(side, weather, revealedOnly = false) {
 }
 
 function weatherMoveUtility(battle, source, moveData) {
-  const weather = Dex.toID(moveData.weather);
+  const weather = String(moveData.weather || '').toLowerCase().replace(/[^a-z0-9]/g, '');
   if (!weather || battle.field.weather === weather) return 0;
   const ownAffinity = weatherAffinity(source.side, weather);
   const opposingAffinity = weatherAffinity(source.side.foe, weather, true);
@@ -232,7 +231,7 @@ function estimateStabThreat(attacker, defender) {
   const stabThreats = attacker.species.types.map(type => {
     let effectiveness = 1;
     for (const targetType of defender.species.types) {
-      const code = dex.types.get(targetType).damageTaken[type];
+      const code = dexOf(defender).types.get(targetType).damageTaken[type];
       if (code === 1) effectiveness *= 2;
       if (code === 2) effectiveness *= 0.5;
       if (code === 3) return 0;

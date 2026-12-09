@@ -5,8 +5,9 @@ import {
   BATTLE_LEVELS, FACILITIES, FACILITY_INFO, FIELD_EFFECTS, HP_TYPE_ORDER, MAX_IV, STAGE_STATS, STATS,
   STAT_KEYS, effectId, effectName, facilityOrDefault, getHiddenPower, hiddenPowerIvsFor, isGeneratedTeamFacility,
   hiddenPowerTypeOfMove, levelFor, perfectIvs, spriteSources, statFloatLabel, statName, VOLATILE_EFFECTS, isVolatileActive, volatileChange, volatileChip, batonPassVolatiles,
-  VOLATILE_IDS, moveDisplayName, MAX_STAT_EV, MAX_TOTAL_EV, gen3Stat, modifiedSpeed, speedRange,
-} from './battle-data.js?v=5';
+  VOLATILE_IDS, moveDisplayName, MAX_STAT_EV, MAX_TOTAL_EV, BUILDER_EV_TOTAL, gen3Stat, modifiedSpeed, speedRange,
+  GENERATION_INFO, generationOrDefault,
+} from './battle-data.js?v=8';
 
 const TYPE_COLORS = {
   Normal: '#a9a58f', Fire: '#f08c62', Water: '#6caee9', Electric: '#e5c650',
@@ -63,14 +64,26 @@ const BATTLE_THEMES = [
   'oras-trainer.ogg', 'sm-rival.ogg', 'sm-trainer.ogg', 'spl-elite4.ogg',
   'xd-miror-b.ogg', 'xy-rival.ogg', 'xy-trainer.ogg',
 ];
-const SAMPLE_TEAM = [
+// The default Singles team of each generation's team builder.
+const SAMPLE_TEAMS = {
+  3: [
   { species: 'Swampert', item: 'Leftovers', ability: 'Torrent', nature: 'Adamant', moves: ['Surf', 'Earthquake', 'Ice Beam', 'Protect'], evs: { hp: 4, atk: 252, def: 0, spa: 0, spd: 0, spe: 252 } },
   { species: 'Salamence', item: 'Choice Band', ability: 'Intimidate', nature: 'Adamant', moves: ['Dragon Claw', 'Earthquake', 'Rock Slide', 'Flamethrower'], evs: { hp: 4, atk: 252, def: 0, spa: 0, spd: 0, spe: 252 } },
   { species: 'Metagross', item: 'Lum Berry', ability: 'Clear Body', nature: 'Adamant', moves: ['Meteor Mash', 'Earthquake', 'Shadow Ball', 'Rock Slide'], evs: { hp: 4, atk: 252, def: 0, spa: 0, spd: 0, spe: 252 } },
   { species: 'Starmie', item: 'Leftovers', ability: 'Natural Cure', nature: 'Timid', moves: ['Surf', 'Ice Beam', 'Thunderbolt', 'Recover'], evs: { hp: 4, atk: 0, def: 0, spa: 252, spd: 0, spe: 252 } },
   { species: 'Snorlax', item: 'Leftovers', ability: 'Thick Fat', nature: 'Adamant', moves: ['Return', 'Earthquake', 'Shadow Ball', 'Rest'], evs: { hp: 252, atk: 252, def: 0, spa: 0, spd: 4, spe: 0 } },
   { species: 'Gengar', item: 'Spell Tag', ability: 'Levitate', nature: 'Timid', moves: ['Shadow Ball', 'Thunderbolt', 'Ice Punch', 'Giga Drain'], evs: { hp: 6, atk: 0, def: 0, spa: 252, spd: 0, spe: 252 } },
-].map(set => ({
+  ],
+  4: [
+    { species: 'Garchomp', item: 'Choice Scarf', ability: 'Sand Veil', nature: 'Jolly', moves: ['Dragon Claw', 'Earthquake', 'Stone Edge', 'Fire Fang'], evs: { hp: 4, atk: 252, def: 0, spa: 0, spd: 0, spe: 252 } },
+    { species: 'Metagross', item: 'Leftovers', ability: 'Clear Body', nature: 'Adamant', moves: ['Meteor Mash', 'Earthquake', 'Bullet Punch', 'Explosion'], evs: { hp: 252, atk: 252, def: 0, spa: 0, spd: 4, spe: 0 } },
+    { species: 'Infernape', item: 'Life Orb', ability: 'Blaze', nature: 'Naive', moves: ['Close Combat', 'Fire Blast', 'Mach Punch', 'Grass Knot'], evs: { hp: 0, atk: 252, def: 0, spa: 4, spd: 0, spe: 252 } },
+    { species: 'Rotom-Wash', item: 'Leftovers', ability: 'Levitate', nature: 'Modest', moves: ['Hydro Pump', 'Thunderbolt', 'Will-O-Wisp', 'Shadow Ball'], evs: { hp: 252, atk: 0, def: 0, spa: 252, spd: 0, spe: 4 } },
+    { species: 'Togekiss', item: 'Leftovers', ability: 'Serene Grace', nature: 'Calm', moves: ['Air Slash', 'Aura Sphere', 'Thunder Wave', 'Roost'], evs: { hp: 252, atk: 0, def: 4, spa: 0, spd: 252, spe: 0 } },
+    { species: 'Gyarados', item: 'Life Orb', ability: 'Intimidate', nature: 'Adamant', moves: ['Waterfall', 'Earthquake', 'Dragon Dance', 'Stone Edge'], evs: { hp: 4, atk: 252, def: 0, spa: 0, spd: 0, spe: 252 } },
+  ],
+};
+const sampleTeamFor = gen => SAMPLE_TEAMS[gen].map(set => ({
   ...set,
   name: '',
   level: levelFor('tower'),
@@ -102,30 +115,38 @@ function savedMusicVolume() {
   }
 }
 
-// ---- Saves: one independent slot per facility ------------------------------------
-// Each slot holds that facility's last completed-battle checkpoint and run history.
+// ---- Saves: one independent slot per generation and facility -----------------------
+// Each slot holds that facility's last completed-battle checkpoint and run history. Generation 3
+// keeps the keys it always used; later generations add their own prefix ('tower-g4-...').
 const SAVE_VERSION = 2;
 const MAX_HISTORY = 50;
 
-const saveKey = facility => `tower-save-v${SAVE_VERSION}-${facility}`;
+const genPrefix = gen => (gen === 3 ? 'tower' : `tower-g${gen}`);
+const saveKey = (facility, gen) => `${genPrefix(gen)}-save-v${SAVE_VERSION}-${facility}`;
 const TEAM_COUNT = 4;
 const MAX_TEAM_SIZE = 6;
-const teamBankKey = facility => `tower-teams-v1-${facility}`;
+const teamBankKey = (facility, gen) => `${genPrefix(gen)}-teams-v1-${facility}`;
+const facilityKey = gen => `${genPrefix(gen)}-facility`;
+const GENERATION_KEY = 'tower-generation';
 
 function readStoredJson(key) {
   try { return JSON.parse(localStorage.getItem(key)); } catch { return null; }
 }
 
-function newSave(facility) {
-  return { version: SAVE_VERSION, facility, floor: 1, team: null, runActive: false, history: [], updatedAt: null };
+function newSave(facility, gen) {
+  return { version: SAVE_VERSION, gen, facility, floor: 1, team: null, runActive: false, history: [], updatedAt: null };
 }
 
-function sanitizeSave(raw, facility) {
-  const save = newSave(facility);
+function sanitizeSave(raw, facility, gen) {
+  const save = newSave(facility, gen);
   if (!raw || typeof raw !== 'object') return save;
   const floor = Math.floor(Number(raw.floor));
   save.floor = Number.isFinite(floor) && floor >= 1 ? floor : 1;
-  save.team = Array.isArray(raw.team) && raw.team.length ? raw.team : null;
+  // A team saved before the Singles / Randoms / Metronome towers moved from level 50 to level 100
+  // battles at the facility's level (anything legal at level 50 is legal at level 100).
+  save.team = Array.isArray(raw.team) && raw.team.length
+    ? raw.team.map(set => (set && typeof set === 'object' ? { ...set, level: levelFor(facility) } : set))
+    : null;
   // Older saves wrote a checkpoint when battle started; treat that as resumable.
   save.runActive = raw.runActive === true || raw.battleInProgress === true;
   save.history = Array.isArray(raw.history) ? raw.history.slice(0, MAX_HISTORY) : [];
@@ -134,7 +155,8 @@ function sanitizeSave(raw, facility) {
 }
 
 // First run after this update: build the slot from the old per-facility keys.
-function migrateLegacySave(facility) {
+function migrateLegacySave(facility, gen) {
+  if (gen !== 3) return newSave(facility, gen);
   const streak = Number(localStorage.getItem(`tower-streak-${facility}`) ??
     (facility === 'tower' ? localStorage.getItem('tower-streak') : null));
   const team = readStoredJson(`tower-team-${facility}`) ??
@@ -144,16 +166,16 @@ function migrateLegacySave(facility) {
     team,
     runActive: Number.isFinite(streak) && streak > 0,
     history: readStoredJson(`tower-history-${facility}`),
-  }, facility);
+  }, facility, gen);
 }
 
-function loadSave(facility) {
-  const stored = readStoredJson(saveKey(facility));
-  return stored?.version === SAVE_VERSION ? sanitizeSave(stored, facility) : migrateLegacySave(facility);
+function loadSave(facility, gen) {
+  const stored = readStoredJson(saveKey(facility, gen));
+  return stored?.version === SAVE_VERSION ? sanitizeSave(stored, facility, gen) : migrateLegacySave(facility, gen);
 }
 
-function loadTeamBank(facility, initialTeam) {
-  const stored = readStoredJson(teamBankKey(facility));
+function loadTeamBank(facility, initialTeam, gen) {
+  const stored = readStoredJson(teamBankKey(facility, gen));
   const hasSavedBank = [1, 2].includes(stored?.version) && Array.isArray(stored.teams);
   const teams = Array.from({ length: TEAM_COUNT }, (_, index) => {
     const savedTeam = hasSavedBank ? stored.teams[index] : null;
@@ -170,10 +192,17 @@ function loadTeamBank(facility, initialTeam) {
   return { selected, teams, names };
 }
 
-const savedFacility = localStorage.getItem('tower-facility');
-const initialFacility = FACILITIES.includes(savedFacility) ? savedFacility : 'tower';
+// Generation 3 unless the player last chose another; each generation remembers its own facility.
+const initialGeneration = generationOrDefault(localStorage.getItem(GENERATION_KEY));
+const savedFacilityFor = gen => {
+  const saved = localStorage.getItem(facilityKey(gen));
+  return FACILITIES.includes(saved) ? saved : 'tower';
+};
+const initialFacility = savedFacilityFor(initialGeneration);
 
 const state = {
+  gen: initialGeneration,
+  dexByGen: new Map(),
   dex: null,
   speciesById: new Map(),
   movesById: new Map(),
@@ -191,7 +220,7 @@ const state = {
   battle: null,
   currentLogSide: null,
   hpByActive: new Map(),
-  save: loadSave(initialFacility),
+  save: loadSave(initialFacility, initialGeneration),
   battleFloor: null,
   sfxVolume: savedSfxVolume(),
   musicVolume: savedMusicVolume(),
@@ -206,8 +235,9 @@ const toast = $('#toast');
 let teamTextRefreshTimeout = null;
 let teamTextRefreshRevision = 0;
 
-async function api(url, options = {}) {
-  const response = await fetch(url, {
+// Every request names the generation it is for (a battle already knows its own).
+async function api(url, options = {}, gen = state.gen) {
+  const response = await fetch(`${url}${url.includes('?') ? '&' : '?'}gen=${gen}`, {
     ...options,
     headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
   });
@@ -368,7 +398,7 @@ function currentFloor() {
 function commitSave(save = state.save) {
   save.updatedAt = new Date().toISOString();
   try {
-    localStorage.setItem(saveKey(save.facility), JSON.stringify(save));
+    localStorage.setItem(saveKey(save.facility, save.gen), JSON.stringify(save));
     return true;
   } catch {
     showToast('Your browser could not save your progress. It will be lost when you leave this page.');
@@ -446,7 +476,7 @@ function hiddenPowerIvNote(set) {
 
 function ensureTeamDefaults(team) {
   return team.map((set, index) => {
-    const species = state.speciesById.get(toId(set.species)) || state.dex.species[index];
+    const species = state.speciesById.get(toId(set.species)) || builderSpecies()[index];
     const evs = { hp: 0, atk: 0, def: 0, spa: 0, spd: 0, spe: 0, ...(set.evs || {}) };
     for (const [stat] of STATS) {
       evs[stat] = Math.min(MAX_STAT_EV, Math.max(0, Math.trunc(Number(evs[stat]) || 0)));
@@ -479,7 +509,7 @@ function saveTeamBank() {
   state.teamBank.teams[state.selectedTeam] = clone(state.team);
   state.teamBank.selected = state.selectedTeam;
   try {
-    localStorage.setItem(teamBankKey(state.facility), JSON.stringify({
+    localStorage.setItem(teamBankKey(state.facility, state.gen), JSON.stringify({
       version: 2,
       selected: state.teamBank.selected,
       teams: state.teamBank.teams,
@@ -598,14 +628,22 @@ function option(value, label, selected) {
   return element;
 }
 
-async function loadLearnset(species, level = levelFor('tower'), allGen3Moves = false) {
-  const cacheKey = `${species.id}:${level}:${allGen3Moves}`;
+// The moves Showdown's validator accepts for this species at this level (5 for Little Cup).
+async function loadLearnset(species, level = levelFor('tower')) {
+  const gen = state.gen;
+  const cacheKey = `${gen}:${species.id}:${level}`;
   if (state.learnsets.has(cacheKey)) return state.learnsets.get(cacheKey);
   const result = await api(
-    `/api/learnset?species=${encodeURIComponent(species.id)}&level=${level}&allGen3Moves=${allGen3Moves}`,
+    `/api/learnset?species=${encodeURIComponent(species.id)}&level=${level}`, {}, gen,
   );
   state.learnsets.set(cacheKey, result.moves);
   return result.moves;
+}
+
+// The Pokémon the team builder offers: not Arceus' Plate formes or battle-only formes, which the
+// battle shows but nobody picks.
+function builderSpecies() {
+  return state.dex.species.filter(species => !species.builderHidden);
 }
 
 // ---- Species search (Showdown teambuilder style) ----------------------------------------------
@@ -613,7 +651,7 @@ async function loadLearnset(species, level = levelFor('tower'), allGen3Moves = f
 // "Ability" filters. Picked filters become removable chips; a Pokémon must match all of them.
 const SPECIES_FILTER_KINDS = { type: 'TYPE', move: 'MOVE', ability: 'ABILITY' };
 const speciesFilterKey = filter => `${filter.kind}:${filter.id}`;
-const moveLearnersKey = moveId => `${moveId}:${state.facility === 'little-cup'}`;
+const moveLearnersKey = moveId => `${state.gen}:${moveId}:${state.facility === 'little-cup'}`;
 
 function speciesFilterCatalog() {
   if (state.speciesFilterCatalog) return state.speciesFilterCatalog;
@@ -743,7 +781,7 @@ function populateSpeciesPicker() {
 
 async function refreshSpeciesOptions() {
   const requestId = ++state.speciesFilterRequest;
-  const allGen3Moves = state.facility === 'little-cup';
+  const level = levelFor(state.facility);
   const missing = state.speciesFilters
     .filter(filter => filter.kind === 'move' && !state.speciesByMove.has(moveLearnersKey(filter.id)));
   if (missing.length) {
@@ -752,7 +790,7 @@ async function refreshSpeciesOptions() {
     try {
       await Promise.all(missing.map(async filter => {
         const result = await api(
-          `/api/species-filter?move=${encodeURIComponent(filter.id)}&allGen3Moves=${allGen3Moves}`,
+          `/api/species-filter?move=${encodeURIComponent(filter.id)}&level=${level}`,
         );
         state.speciesByMove.set(moveLearnersKey(filter.id), new Set(result.speciesIds));
       }));
@@ -788,7 +826,7 @@ function renderSpeciesOptions() {
     return species => learners.has(species.id);
   });
   const queryId = toId(query);
-  const speciesOptions = state.dex.species.filter(species => {
+  const speciesOptions = builderSpecies().filter(species => {
     if (state.facility === 'little-cup' && !isLittleCupEligible(species)) return false;
     const matchesSearch = !query ||
       species.name.toLowerCase().includes(query) ||
@@ -897,8 +935,7 @@ async function renderEditor() {
   $('#editor-empty').hidden = true;
   const species = getSpecies(set);
   const battleLevel = levelFor(state.facility);
-  const allGen3Moves = state.facility === 'little-cup';
-  const learnset = await loadLearnset(species, battleLevel, allGen3Moves);
+  const learnset = await loadLearnset(species, battleLevel);
   if (state.team[state.selected] !== set) return;
 
   renderSpeciesOptions();
@@ -937,7 +974,7 @@ async function renderEditor() {
 
 async function createDefaultTeamSet(species) {
   const level = levelFor(state.facility);
-  const learnset = await loadLearnset(species, level, state.facility === 'little-cup');
+  const learnset = await loadLearnset(species, level);
   return {
     species: species.name,
     name: '',
@@ -953,7 +990,7 @@ async function createDefaultTeamSet(species) {
 
 async function addPokemon(species = null) {
   if (state.team.length >= MAX_TEAM_SIZE) return;
-  const availableSpecies = state.dex.species.filter(candidate =>
+  const availableSpecies = builderSpecies().filter(candidate =>
     (state.facility !== 'little-cup' || isLittleCupEligible(candidate)) &&
     !state.team.some(mon => toId(mon.species) === candidate.id));
   const selectedSpecies = species || availableSpecies[0];
@@ -1131,9 +1168,7 @@ function renderMoves(learnset, set) {
   set.moves = selectedMoves.slice(0, 4);
   syncHiddenPowerIvs(set); // picking "Hidden Power Fire" rewrites the IVs to the Fire spread
   const battleLevel = levelFor(state.facility);
-  const learnsetLabel = state.facility === 'little-cup'
-    ? `FULL GEN 3 LEARNSET · STATS LEVEL ${battleLevel}`
-    : `LEVEL ${battleLevel} LEARNSET`;
+  const learnsetLabel = `LEVEL ${battleLevel} LEARNSET`;
   $('#learnset-note').textContent = `UP TO 4 · ${learnsetLabel}${hiddenPowerIvNote(set)}`;
 
   for (let index = 0; index < 4; index += 1) {
@@ -1376,12 +1411,12 @@ function handleMovePickerKey(event) {
   }
 }
 
-// The most EVs `stat` can take with the other stats as they are (252 each, 508 in total).
+// The most EVs `stat` can take with the other stats as they are (255 each, 508 in total in the builder).
 function maxEvFor(set, stat) {
   const otherTotal = Object.entries(set.evs)
     .filter(([otherStat]) => otherStat !== stat)
     .reduce((total, [, value]) => total + Number(value || 0), 0);
-  return Math.min(MAX_STAT_EV, Math.max(0, MAX_TOTAL_EV - otherTotal));
+  return Math.min(MAX_STAT_EV, Math.max(0, BUILDER_EV_TOTAL - otherTotal));
 }
 
 // Each stat is one row: a slider (drag to either end for 0 or the most it can take), an exact
@@ -1449,7 +1484,7 @@ function syncEvRows(set) {
 function renderEvTotal(set) {
   const total = Object.values(set.evs).reduce((sum, value) => sum + Number(value || 0), 0);
   const element = $('#ev-total');
-  element.textContent = `${total} / ${MAX_TOTAL_EV} EVS`;
+  element.textContent = `${total} / ${BUILDER_EV_TOTAL} EVS`;
   element.classList.toggle('over-limit', total > MAX_TOTAL_EV);
 }
 
@@ -1932,7 +1967,7 @@ function renderFieldState(field = {}) {
     sandstorm: 'Sandstorm',
     hail: 'Hail',
   };
-  renderShowdownFieldVisuals(weather, Boolean(field.trickRoom));
+  renderShowdownFieldVisuals(weather, Boolean(field.trickRoom), Boolean(field.gravity));
 
   const badges = [];
   if (weatherNames[weather]) {
@@ -1942,6 +1977,10 @@ function renderFieldState(field = {}) {
   if (field.trickRoom) {
     const turns = durationLabel(field.trickRoomTurns);
     badges.push({ label: `Trick Room${turns}`, className: 'field-badge field-trick-room', title: `Turn order is reversed by Trick Room${turns}.` });
+  }
+  if (field.gravity) {
+    const turns = durationLabel(field.gravityTurns);
+    badges.push({ label: `Gravity${turns}`, className: 'field-badge field-gravity', title: `Gravity grounds every Pokémon and raises accuracy${turns}.` });
   }
   const playerHazards = field.hazards?.player || [];
   const opponentHazards = field.hazards?.opponent || [];
@@ -1976,7 +2015,7 @@ function renderFieldState(field = {}) {
   renderHazards(playerHazards, $('#player-hazards'));
 }
 
-function renderShowdownFieldVisuals(weather, trickRoom) {
+function renderShowdownFieldVisuals(weather, trickRoom, gravity = false) {
   const layer = $('#field-visual-layer');
   const weatherSources = {
     raindance: 'weather-gen6-raindance',
@@ -1985,7 +2024,7 @@ function renderShowdownFieldVisuals(weather, trickRoom) {
     hail: 'weather-gen6-hail',
   };
   const activeWeather = weatherSources[weather] || '';
-  const next = `${activeWeather}|${trickRoom ? 'trickroom' : ''}`;
+  const next = `${activeWeather}|${trickRoom ? 'trickroom' : ''}|${gravity ? 'gravity' : ''}`;
   if (layer.dataset.visual === next) return;
   layer.dataset.visual = next;
   layer.replaceChildren();
@@ -2023,6 +2062,13 @@ function renderShowdownFieldVisuals(weather, trickRoom) {
     const image = document.createElement('img');
     image.className = 'showdown-field-image showdown-trick-room';
     image.src = '/vendor/showdown/fx/weather-trickroom.png';
+    image.alt = '';
+    layer.append(image);
+  }
+  if (gravity) {
+    const image = document.createElement('img');
+    image.className = 'showdown-field-image showdown-gravity';
+    image.src = '/vendor/showdown/fx/weather-gravity.png';
     image.alt = '';
     layer.append(image);
   }
@@ -2428,7 +2474,7 @@ function pokemonAbilitySection(pokemon, opponent) {
     state.dex.abilities.find(entry => entry.id === id)?.name || titleCase(id)
   ));
   section.append(makeEl('div', possibleNames.length ? '' : 'hc-empty',
-    possibleNames.join(' · ') || 'No Generation III abilities available'));
+    possibleNames.join(' · ') || `No Generation ${GENERATION_INFO[state.gen].roman} abilities available`));
   if (revealed) {
     const ability = state.dex.abilities.find(entry => entry.id === revealed.id);
     section.append(makeEl('div', 'hc-note', `Revealed in battle: ${ability?.name || titleCase(revealed.id)}`));
@@ -3023,7 +3069,7 @@ const STAGE_COMMANDS = new Set([
 
 function emptyBattleField() {
   return {
-    weather: '', weatherTurns: null, trickRoom: false, trickRoomTurns: null,
+    weather: '', weatherTurns: null, trickRoom: false, trickRoomTurns: null, gravity: false, gravityTurns: null,
     hazards: { player: [], opponent: [] }, screens: { player: [], opponent: [] },
   };
 }
@@ -3146,6 +3192,11 @@ function applyFieldLine(command, parts, field) {
     return true;
   }
   if (command === '-fieldstart' || command === '-fieldend') {
+    if (effect === 'gravity') {
+      field.gravity = command === '-fieldstart';
+      field.gravityTurns = null;
+      return true;
+    }
     if (effect !== 'trickroom') return false;
     field.trickRoom = command === '-fieldstart';
     field.trickRoomTurns = null;
@@ -3837,6 +3888,9 @@ function renderHistory() {
 // Keep facility-specific battle and roster labels in one place.
 function applyFacilityLabels(facility) {
   const info = FACILITY_INFO[facilityOrDefault(facility)];
+  const generation = GENERATION_INFO[state.gen];
+  $('#rule-generation').textContent = `GEN ${generation.roman}`;
+  document.title = `Battle Tower — ${generation.region} '${generation.year}`;
   $('#start-battle .button-label').textContent = info.startLabel;
   for (const selector of ['#rule-level', '#team-rule-level', '#log-level']) $(selector).textContent = `LEVEL ${info.level}`;
   $('#team-rule-facility').textContent = info.label.toUpperCase();
@@ -3844,8 +3898,8 @@ function applyFacilityLabels(facility) {
 }
 
 async function defaultTeamFor(facility) {
-  if (facility === 'tower') return clone(SAMPLE_TEAM);
-  const eligible = state.dex.species.filter(species => species.tier === 'LC').slice(0, MAX_TEAM_SIZE);
+  if (facility === 'tower') return sampleTeamFor(state.gen);
+  const eligible = builderSpecies().filter(species => species.tier === 'LC' && isLittleCupEligible(species)).slice(0, MAX_TEAM_SIZE);
   return Promise.all(eligible.map(species => createDefaultTeamSet(species)));
 }
 
@@ -3859,15 +3913,16 @@ async function initialTeamFor(facility) {
   return defaultTeamFor(facility);
 }
 
-async function changeFacility(facility) {
+// reload: the generation changed, so the facility's save, teams and labels all come from it again.
+async function changeFacility(facility, { reload = false } = {}) {
   const previousFacility = state.facility;
-  if (previousFacility !== facility) setTeamTextVisible(false);
-  if (previousFacility !== facility && state.teamBank) saveTeamBank();
-  if (facility !== previousFacility) {
-    state.save = loadSave(facility); // each facility has its own floor, team and history
+  if (previousFacility !== facility || reload) setTeamTextVisible(false);
+  if (previousFacility !== facility && state.teamBank && !reload) saveTeamBank();
+  if (facility !== previousFacility || reload) {
+    state.save = loadSave(facility, state.gen); // each facility has its own floor, team and history
   }
   state.facility = facility;
-  try { localStorage.setItem('tower-facility', facility); } catch { }
+  try { localStorage.setItem(facilityKey(state.gen), facility); } catch { }
   $('#floor-number').textContent = String(currentFloor()).padStart(2, '0');
   applyFacilityLabels(facility);
   const generatedTeamFacility = isGeneratedTeamFacility(facility);
@@ -3882,12 +3937,12 @@ async function changeFacility(facility) {
     $('#generated-facility-label').textContent = 'METRONOME TOWER RULES';
     $('#generated-facility-heading').textContent = 'Every Pokémon knows only Metronome.';
     $('#generated-facility-description').textContent =
-      'Six unique fully evolved Pokémon at level 50. All have a neutral nature, no EVs, and a Leppa Berry.';
+      'Six unique fully evolved Pokémon at level 100. All have a neutral nature, no EVs, and a Leppa Berry.';
   } else {
     $('#generated-facility-label').textContent = 'RANDOM TEAM FORMAT';
     $('#generated-facility-heading').textContent = 'Both sides receive a fresh random team.';
     $('#generated-facility-description').textContent =
-      'Six unique fully evolved Pokémon at level 50. A fresh random team is generated for you and your opponent on every floor.';
+      'Six unique fully evolved Pokémon at level 100. A fresh random team is generated for you and your opponent on every floor.';
   }
   document.querySelectorAll('[data-facility]').forEach(button => {
     button.classList.toggle('selected', button.dataset.facility === facility);
@@ -3898,11 +3953,10 @@ async function changeFacility(facility) {
     state.team = state.save.runActive && Array.isArray(state.save.team)
       ? ensureTeamDefaults(state.save.team)
       : [];
-    try { localStorage.setItem('tower-facility', facility); } catch { }
     renderRoster();
   } else {
     const initialTeam = await initialTeamFor(facility);
-    state.teamBank = loadTeamBank(facility, initialTeam);
+    state.teamBank = loadTeamBank(facility, initialTeam, state.gen);
     state.selectedTeam = state.teamBank.selected;
     state.team = ensureTeamDefaults(clone(state.teamBank.teams[state.selectedTeam]));
     state.selected = 0;
@@ -4025,6 +4079,7 @@ async function startBattle() {
       body: JSON.stringify({
         team: isGeneratedTeamFacility(state.facility) ? (state.save.runActive ? state.save.team : []) : state.team,
         facility: state.facility,
+        gen: state.gen,
       }),
     });
     startOpponentThinking(battle);
@@ -4182,25 +4237,82 @@ function bindBattleEvents() {
   $('#clear-history').addEventListener('click', () => { state.save.history = []; renderHistory(); });
 }
 
-async function initialize() {
+// Loads a generation's Pokédex (once per generation) and makes it the one the page uses.
+async function useGenerationDex(gen) {
+  if (!state.dexByGen.has(gen)) state.dexByGen.set(gen, await api('/api/dex', {}, gen));
+  state.gen = gen;
+  state.dex = state.dexByGen.get(gen);
+  state.speciesById = new Map(state.dex.species.map(species => [species.id, species]));
+  state.movesById = new Map(state.dex.moves.map(move => [move.id, move]));
+  resetSpeciesSearch();
+  populateSpeciesPicker();
+}
+
+function renderGenerationSwitch() {
+  document.querySelectorAll('[data-generation]').forEach(button => {
+    const selected = Number(button.dataset.generation) === state.gen;
+    button.classList.toggle('selected', selected);
+    button.setAttribute('aria-pressed', String(selected));
+  });
+}
+
+function offerSavedRun() {
+  if (!state.save.runActive) return;
+  $('#saved-run-floor').textContent = String(currentFloor());
+  $('#continue-run-confirmation').showModal();
+}
+
+// Each generation is its own tower: its own Pokédex, team builder, teams, saves and history.
+// It can only change from the team builder, never during a battle.
+async function changeGeneration(gen) {
+  gen = generationOrDefault(gen);
+  if (gen === state.gen || state.busy || !$('#battle-screen').hidden) return;
+  state.busy = true;
+  const previous = state.gen;
   try {
-    state.dex = await api('/api/dex');
-    state.speciesById = new Map(state.dex.species.map(species => [species.id, species]));
-    state.movesById = new Map(state.dex.moves.map(move => [move.id, move]));
-    populateSpeciesPicker();
+    closeMovePicker(false);
+    if (state.teamBank) saveTeamBank();
+    await useGenerationDex(gen);
+    try { localStorage.setItem(GENERATION_KEY, String(gen)); } catch { }
+    renderGenerationSwitch();
+    $('#builder-error').hidden = true;
+    state.busy = false;
+    await changeFacility(savedFacilityFor(gen), { reload: true });
+    $('#floor-number').textContent = String(currentFloor()).padStart(2, '0');
+    $('#team-tab').click(); // back to the builder view, as a facility change does
+    offerSavedRun();
+  } catch (error) {
+    state.busy = false;
+    if (state.gen !== previous) {
+      // Back to the generation that was open, so the page never mixes two generations' data.
+      try {
+        await useGenerationDex(previous);
+        localStorage.setItem(GENERATION_KEY, String(previous));
+        await changeFacility(savedFacilityFor(previous), { reload: true });
+      } catch { /* the toast below explains; a reload restores the page */ }
+    }
+    renderGenerationSwitch();
+    showToast(`Could not open Generation ${GENERATION_INFO[gen].roman}: ${error.message}`);
+  }
+}
+
+async function initialize() {
+  document.querySelectorAll('[data-generation]').forEach(button => button.addEventListener('click', () => {
+    changeGeneration(Number(button.dataset.generation)).catch(error => showToast(error.message));
+  }));
+  renderGenerationSwitch();
+  try {
+    await useGenerationDex(state.gen);
 
     bindEditorEvents();
     bindBattleEvents();
-    await changeFacility(state.facility);
+    await changeFacility(state.facility, { reload: true });
     $('#floor-number').textContent = String(currentFloor()).padStart(2, '0');
     $('#start-battle').disabled = false;
     $('#builder-error').hidden = true;
-    if (state.save.runActive) {
-      $('#saved-run-floor').textContent = String(currentFloor());
-      $('#continue-run-confirmation').showModal();
-    }
+    offerSavedRun();
   } catch (error) {
-    $('#builder-error').textContent = `The simulator could not load its Generation 3 data: ${error.message}`;
+    $('#builder-error').textContent = `The simulator could not load its Generation ${GENERATION_INFO[state.gen].roman} data: ${error.message}`;
     $('#builder-error').hidden = false;
     $('#start-battle').disabled = true;
   }

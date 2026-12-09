@@ -1,5 +1,5 @@
 // Builds public/vendor/ai/search-worker.js: the search AI plus the Pokémon Showdown simulator and
-// the Gen 3 data it needs, as one Web Worker script for the browser (AI_MODE=client).
+// the Gen 3 and Gen 4 data it needs, as one Web Worker script for the browser (AI_MODE=client).
 //
 //   npm run build:ai
 //
@@ -17,12 +17,13 @@ const showdownRoot = path.join(root, 'node_modules', 'pokemon-showdown');
 const simVersion = JSON.parse(readFileSync(path.join(showdownRoot, 'package.json'), 'utf8')).version;
 const outfile = path.join(root, 'public', 'vendor', 'ai', 'search-worker.js');
 
-// Gen 3 inherits its data from gen4 … gen8 and then the base data. Learnsets are only needed to
+// Gen 3 inherits its data from gen4 … gen8 and then the base data (Gen 4 from gen5 … gen8). Learnsets are only needed to
 // validate teams (done on the server), so they stay out of the bundle; so do text and Pokémon GO data.
 const TEXT_TABLES = {
   pokedex: 'PokedexText', moves: 'MovesText', abilities: 'AbilitiesText', items: 'ItemsText', default: 'DefaultText',
 };
-const FORMAT_NAME ='[Gen 3] Custom Game'; // the format server.js battles use (gen3customgame)
+// The formats server.js battles use (gen3customgame, gen4customgame).
+const FORMAT_NAMES = ['[Gen 3] Custom Game', '[Gen 4] Custom Game'];
 const MOD_CHAIN = ['gen3', 'gen4', 'gen5', 'gen6', 'gen7', 'gen8'];
 const SKIPPED = new Set(['learnsets', 'pokemongo', 'tags']);
 const dataFiles = folder => readdirSync(path.join(showdownRoot, 'dist', folder))
@@ -97,7 +98,7 @@ const shimPlugin = {
       loader: 'js',
     }));
     // With __dirname defined, the formats list is a fixed path. The battles only use
-    // [Gen 3] Custom Game, so the list holds just that format, taken unchanged from Showdown's own
+    // the Custom Game formats, so the list holds just those, taken unchanged from Showdown's own
     // list (other formats refer to mods that are not bundled). The optional custom formats file
     // reports itself missing, as it does on a server without one.
     builder.onResolve({ filter: /^\/ps\/sim\/\.\.\/config\// }, args => (args.path.endsWith('/formats')
@@ -105,7 +106,7 @@ const shimPlugin = {
       : { path: args.path, namespace: 'missing' }));
     builder.onLoad({ filter: /.*/, namespace: 'formats' }, () => ({
       contents: `const { Formats } = require('pokemon-showdown/dist/config/formats.js');
-        module.exports = { Formats: Formats.filter(format => format.name === ${JSON.stringify(FORMAT_NAME)}) };`,
+        module.exports = { Formats: Formats.filter(format => ${JSON.stringify(FORMAT_NAMES)}.includes(format.name)) };`,
       resolveDir: root,
       loader: 'js',
     }));
