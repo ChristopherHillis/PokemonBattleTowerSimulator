@@ -7,7 +7,7 @@ import {
   hiddenPowerTypeOfMove, levelFor, perfectIvs, spriteSources, statFloatLabel, statName, VOLATILE_EFFECTS, isVolatileActive, volatileChange, volatileChip, batonPassVolatiles,
   VOLATILE_IDS, moveDisplayName, MAX_STAT_EV, MAX_TOTAL_EV, BUILDER_EV_TOTAL, gen3Stat, modifiedSpeed, speedRange,
   GENERATION_INFO, generationOrDefault,
-} from './battle-data.js?v=8';
+} from './battle-data.js?v=11';
 
 const TYPE_COLORS = {
   Normal: '#a9a58f', Fire: '#f08c62', Water: '#6caee9', Electric: '#e5c650',
@@ -34,7 +34,7 @@ const ITEM_ICON_OVERRIDES = {
   deepseatooth: 'deepseatooth',
   goldberry: '0',
   iceberry: '0',
-  mail: '0',
+  mail: 'air-mail', // no plain Mail icon; Air Mail is a Gen 4 Mail
   miracleberry: '0',
   mintberry: '0',
   mysteryberry: '0',
@@ -493,7 +493,8 @@ function ensureTeamDefaults(team) {
       item: set.item || '',
       ability: set.ability || species.abilities[0],
       level: BATTLE_LEVELS.includes(set.level) ? set.level : levelFor('tower'),
-      nature: set.nature || 'Serious',
+      // Natures the builder does not list are the other neutral ones (Hardy, Docile...): same stats as Serious.
+      nature: state.dex.natures.some(nature => toId(nature.name) === toId(set.nature)) ? set.nature : 'Serious',
       shiny: Boolean(set.shiny),
       evs,
       ivs: { ...perfectIvs(), ...(set.ivs || {}) },
@@ -1740,6 +1741,8 @@ function positionBattleHud(prefix) {
 // The battle window must leave room for the hazard row under the Pokémon's feet. If the window (or the live
 // feed covering its lower edge) does not, the window grows taller instead of hiding the hazards.
 const HAZARD_ROOM_MARGIN_PX = 8;
+// The hazard row (Spikes, Toxic Spikes, Sticky Web) sits this much above the sprite's feet.
+const HAZARD_ROW_LIFT_PX = 22;
 const BATTLE_WINDOW_MAX_GROWTH_PX = 120;
 
 // The lowest screen y that is really part of the battle window: the arena's bottom edge, or the top of the
@@ -1788,7 +1791,7 @@ function positionBattleFieldVisuals(prefix) {
   const enemyLayerOffset = prefix === 'opponent' ? 26 : 0;
   const shortfall = () => {
     spriteRect = sprite.getBoundingClientRect();
-    return spriteRect.bottom + enemyLayerOffset + height / 2 + HAZARD_ROOM_MARGIN_PX - battleWindowBottom();
+    return spriteRect.bottom + enemyLayerOffset - HAZARD_ROW_LIFT_PX + height / 2 + HAZARD_ROOM_MARGIN_PX - battleWindowBottom();
   };
   const missing = shortfall();
   if (missing > 0) {
@@ -1806,10 +1809,14 @@ function positionBattleFieldVisuals(prefix) {
   const left = Math.max(width / 2 + 4, Math.min(sideRect.width - width / 2 - 4, centerX));
   const maxTop = Math.max(0, battleWindowBottom() - sideRect.top - height - HAZARD_ROOM_MARGIN_PX);
   const top = Math.max(0, Math.min(maxTop,
-    spriteRect.bottom - sideRect.top - height / 2 + enemyLayerOffset));
+    spriteRect.bottom - sideRect.top - height / 2 + enemyLayerOffset - HAZARD_ROW_LIFT_PX));
   hazards.style.width = `${width}px`;
   hazards.style.left = `${left}px`;
   hazards.style.top = `${top}px`;
+  // Stealth Rock's rocks float around the middle of the Pokémon, not at its feet: how far the
+  // sprite's centre is from the row's centre.
+  const spriteMiddle = spriteRect.top + spriteRect.height / 2 - sideRect.top;
+  hazards.style.setProperty('--sprite-middle-offset', `${Math.round(spriteMiddle - (top + height / 2))}px`);
 }
 function positionFieldScreenBadge(prefix) {
   const header = $('.arena-top');
@@ -2080,8 +2087,18 @@ function renderHazards(hazards, container) {
   container.dataset.hazards = signature;
   container.replaceChildren();
   container.hidden = !hazards.length;
+  // Showdown's far side (the opponent) mirrors x offsets (side.leftof).
+  const mirror = container.id === 'opponent-hazards' ? -1 : 1;
   for (const hazard of hazards) {
-    const images = FIELD_EFFECTS[hazard.id]?.images?.(hazard.layers) ?? [];
+    const effect = FIELD_EFFECTS[hazard.id];
+    const images = effect?.images?.(hazard.layers) ?? [];
+    // A laid-out hazard (Stealth Rock's scattered rocks) is drawn as one positioned cluster.
+    const cluster = effect?.layout ? document.createElement('span') : null;
+    if (cluster) {
+      cluster.className = `hazard-cluster hazard-cluster-${hazard.id}`;
+      cluster.title = hazard.name;
+      container.append(cluster);
+    }
     images.forEach((asset, index) => {
       const image = document.createElement('img');
       image.className = `showdown-hazard hazard-${hazard.id}`;
@@ -2090,11 +2107,20 @@ function renderHazards(hazards, container) {
       image.title = `${hazard.name}${hazard.layers > 1 ? ` · ${hazard.layers} layers` : ''}`;
       image.style.setProperty('--hazard-index', String(index));
       image.setAttribute('aria-hidden', 'true');
-      container.append(image);
+      const spot = effect?.layout?.[index];
+      if (cluster && spot) {
+        image.style.left = `calc(50% + ${mirror * spot.x - spot.width / 2}px)`;
+        image.style.bottom = `${48 + spot.y - spot.height / 2}px`; // 48: the cluster's top rock line
+        image.style.width = `${spot.width}px`;
+        image.style.height = `${spot.height}px`;
+        cluster.append(image);
+      } else {
+        container.append(image);
+      }
       if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
         image.animate([
           { opacity: 0, transform: 'translateY(8px) scale(.65)' },
-          { opacity: .88, transform: 'translateY(0) scale(1)' },
+          { opacity: getComputedStyle(image).opacity, transform: 'translateY(0) scale(1)' },
         ], { duration: 280, easing: 'ease-out' });
       }
     });

@@ -90,11 +90,21 @@ export const effectId = text => toId(effectName(text));
 
 // ---- Hazards and screens -------------------------------------------------------------
 // One row per side condition the field shows. images(layers) lists the effect images to draw.
+// layout (optional): where each image sits, as Showdown's battle scene places them: x/y offsets in
+// px from the Pokémon as Showdown uses them (y up, so negative is lower; x mirrored on the far side)
+// and its size (Showdown's scale 0.2, made about 15% larger so the rocks show on bright backgrounds).
 const layered = (asset, max) => layers => Array(Math.max(1, Math.min(max, layers || 1))).fill(asset);
 export const FIELD_EFFECTS = {
     spikes: { kind: 'hazard', name: 'Spikes', maxLayers: 3, images: layered('caltrop.png', 3) },
     toxicspikes: { kind: 'hazard', name: 'Toxic Spikes', maxLayers: 2, images: layered('poisoncaltrop.png', 2) },
-    stealthrock: { kind: 'hazard', name: 'Stealth Rock', maxLayers: 1, images: () => ['rock1.png', 'rock2.png', 'rock3.png'] },
+    stealthrock: {
+        kind: 'hazard', name: 'Stealth Rock', maxLayers: 1,
+        images: () => ['rock1.png', 'rock2.png', 'rock1.png', 'rock2.png'],
+        layout: [
+            { x: -40, y: -10, width: 15, height: 18 }, { x: -20, y: -40, width: 15, height: 16 },
+            { x: 30, y: -20, width: 15, height: 18 }, { x: 10, y: -30, width: 15, height: 16 },
+        ],
+    },
     stickyweb: { kind: 'hazard', name: 'Sticky Web', maxLayers: 1, images: () => ['web.png'] },
     reflect: { kind: 'screen', name: 'Reflect' },
     lightscreen: { kind: 'screen', name: 'Light Screen' },

@@ -462,9 +462,14 @@ h1 em { color: var(--acid); font-weight: 500; font-style: normal; }
 .hazard-visual { position: absolute; z-index: 1; left: 50%; right: auto; width: max-content; max-width: 100%; height: 42px; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px; transform: translateX(-50%); pointer-events: none; }
 .hazard-visual[hidden] { display: none; }
 .opponent-side .hazard-visual, .player-side .hazard-visual { top: 0; bottom: auto; }
-.opponent-side .hazard-visual { z-index: 3; }
+.opponent-side .hazard-visual, .player-side .hazard-visual { z-index: 3; } /* in front of the sprite (z-index 2) */
 .showdown-hazard { width: auto; max-width: 54px; height: 30px; object-fit: contain; opacity: .88; filter: drop-shadow(0 2px 3px rgba(0,0,0,.55)); }
-.showdown-hazard.hazard-stealthrock { height: 34px; }
+/* Stealth Rock: Showdown's four rocks (battle-animations.js: scale 0.2, opacity 0.5), a touch larger and
+   more opaque, with a faint shadow, so they still show on bright backgrounds. */
+/* Out of the row's flow, centred on the Pokémon's middle (--sprite-middle-offset, set by positionBattleFieldVisuals). */
+.hazard-cluster { position: absolute; left: 50%; top: 50%; width: 100px; height: 52px; transform: translate(-50%, calc(-50% + var(--sprite-middle-offset, 0px))); }
+.hazard-cluster .showdown-hazard { position: absolute; max-width: none; object-fit: contain; image-rendering: pixelated; }
+.showdown-hazard.hazard-stealthrock { opacity: .7; filter: drop-shadow(0 1px 1px rgba(0,0,0,.35)); }
 .showdown-hazard.hazard-stickyweb { max-width: 62px; height: 36px; }
 .showdown-effect { max-width: none; object-fit: contain; }
 /* Side-condition walls, coloured as in Showdown's battle.css. */
