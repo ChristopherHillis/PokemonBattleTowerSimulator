@@ -155,7 +155,7 @@ function pokemonSummary(pokemon, { revealMoves = false, slot = 0, hidden = false
     Object.assign(summary, {
       ivs: { ...pokemon.set.ivs },
       evs: { ...pokemon.set.evs },
-      item: pokemon.item || '',
+      item: pokemon.item ? pokemon.getItem().name : '', // its display name ('Leftovers'), '' once used up or lost
       ability: pokemon.ability,
       nature,
       stats: Object.fromEntries(STAT_KEYS.map(stat => [

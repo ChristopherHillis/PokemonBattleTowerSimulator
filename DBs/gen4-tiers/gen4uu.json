@@ -5329,20 +5329,29 @@
         "spe": 252
       }
     },
-    "Weather Support": {
+    "Rain Support": {
       "moves": [
-        [
-          "Rain Dance",
-          "Sunny Day"
-        ],
+        "Rain Dance",
         "U-turn",
         "Hypnosis",
         "Taunt"
       ],
-      "item": [
-        "Damp Rock",
-        "Heat Rock"
+      "item": "Damp Rock",
+      "nature": "Jolly",
+      "evs": {
+        "hp": 252,
+        "atk": 4,
+        "spe": 252
+      }
+    },
+    "Sun Support": {
+      "moves": [
+        "Sunny Day",
+        "U-turn",
+        "Hypnosis",
+        "Taunt"
       ],
+      "item": "Heat Rock",
       "nature": "Jolly",
       "evs": {
         "hp": 252,
@@ -6877,15 +6886,30 @@
         ],
         "Ice Beam",
         "Hidden Power Grass",
-        [
-          "Rain Dance",
-          "Earth Power"
-        ]
+        "Rain Dance"
       ],
       "item": [
         "Life Orb",
         "Damp Rock"
       ],
+      "nature": "Modest",
+      "evs": {
+        "hp": 4,
+        "spa": 252,
+        "spe": 252
+      }
+    },
+    "Special Attacker": {
+      "moves": [
+        [
+          "Surf",
+          "Hydro Pump"
+        ],
+        "Ice Beam",
+        "Hidden Power Grass",
+        "Earth Power"
+      ],
+      "item": "Life Orb",
       "nature": "Modest",
       "evs": {
         "hp": 4,
@@ -11315,20 +11339,29 @@
         "spe": 252
       }
     },
-    "Weather Support": {
+    "Rain Support": {
       "moves": [
-        [
-          "Rain Dance",
-          "Sunny Day"
-        ],
+        "Rain Dance",
         "Fake Out",
         "Taunt",
         "U-turn"
       ],
-      "item": [
-        "Damp Rock",
-        "Heat Rock"
+      "item": "Damp Rock",
+      "nature": "Jolly",
+      "evs": {
+        "atk": 252,
+        "spd": 4,
+        "spe": 252
+      }
+    },
+    "Sun Support": {
+      "moves": [
+        "Sunny Day",
+        "Fake Out",
+        "Taunt",
+        "U-turn"
       ],
+      "item": "Heat Rock",
       "nature": "Jolly",
       "evs": {
         "atk": 252,
@@ -12923,12 +12956,9 @@
         "spe": 224
       }
     },
-    "Weather Support": {
+    "Rain Support": {
       "moves": [
-        [
-          "Rain Dance",
-          "Sunny Day"
-        ],
+        "Rain Dance",
         [
           "Memento",
           "U-turn",
@@ -12937,10 +12967,26 @@
         "Psychic",
         "Stealth Rock"
       ],
-      "item": [
-        "Damp Rock",
-        "Heat Rock"
+      "item": "Damp Rock",
+      "nature": "Timid",
+      "evs": {
+        "hp": 252,
+        "def": 32,
+        "spe": 224
+      }
+    },
+    "Sun Support": {
+      "moves": [
+        "Sunny Day",
+        [
+          "Memento",
+          "U-turn",
+          "Heal Bell"
+        ],
+        "Psychic",
+        "Stealth Rock"
       ],
+      "item": "Heat Rock",
       "nature": "Timid",
       "evs": {
         "hp": 252,
@@ -13127,12 +13173,9 @@
         "spe": 252
       }
     },
-    "Weather Support": {
+    "Rain Support": {
       "moves": [
-        [
-          "Rain Dance",
-          "Sunny Day"
-        ],
+        "Rain Dance",
         [
           "Psychic",
           "Zen Headbutt"
@@ -13144,10 +13187,32 @@
         ],
         "Healing Wish"
       ],
-      "item": [
-        "Damp Rock",
-        "Heat Rock"
+      "item": "Damp Rock",
+      "nature": [
+        "Timid",
+        "Jolly"
       ],
+      "evs": {
+        "hp": 252,
+        "spd": 4,
+        "spe": 252
+      }
+    },
+    "Sun Support": {
+      "moves": [
+        "Sunny Day",
+        [
+          "Psychic",
+          "Zen Headbutt"
+        ],
+        [
+          "Stealth Rock",
+          "Grass Knot",
+          "U-turn"
+        ],
+        "Healing Wish"
+      ],
+      "item": "Heat Rock",
       "nature": [
         "Timid",
         "Jolly"

@@ -2433,8 +2433,13 @@ const HOVER_CARD_CSS = `
   background: rgba(12, 16, 26, .97); color: #eef2f7; font: 12px/1.4 system-ui, sans-serif; box-shadow: 0 8px 24px rgba(0, 0, 0, .5);
   pointer-events: none; }
 #hover-card[hidden] { display: none; }
-#hover-card .hc-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+#hover-card .hc-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 #hover-card .hc-name { font-size: 13px; font-weight: 700; }
+#hover-card .hc-title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 7px; min-width: 0; }
+#hover-card .hc-types { display: inline-flex; gap: 3px; }
+#hover-card .hc-item { display: flex; align-items: center; gap: 6px; }
+#hover-card .hc-item-icon { width: 24px; height: 24px; object-fit: contain; image-rendering: pixelated; }
+#hover-card .hc-types .type-chip { padding: 1px 4px; font-size: 8px; line-height: 1.3; letter-spacing: .04em; }
 #hover-card .hc-meta { font-size: 11px; opacity: .75; white-space: nowrap; }
 #hover-card .hc-section { margin-top: 8px; padding-top: 6px; border-top: 1px solid rgba(255, 255, 255, .12); }
 #hover-card .hc-label { display: block; margin-bottom: 3px; font-size: 10px; letter-spacing: .08em; opacity: .6; }
@@ -2475,9 +2480,18 @@ function pokemonHoverContent(pokemon, { opponent = false } = {}) {
   const ratio = hpPercent(pokemon.hp, pokemon.maxhp);
   const condition = pokemon.fainted ? 'Fainted' : opponent ? `${ratio}% HP` : `${pokemon.hp}/${pokemon.maxhp} HP`;
   const head = makeEl('div', 'hc-head');
+  // The name with the Pokémon's full current typing beside it (a type change shows too).
+  const title = makeEl('span', 'hc-title');
+  title.append(makeEl('span', 'hc-name', pokemon.species));
+  const types = Array.isArray(pokemon.types) ? pokemon.types : [];
+  if (types.length) {
+    const typeChips = makeEl('span', 'hc-types');
+    typeChips.append(...types.map(type => makeTypeChip(type)));
+    title.append(typeChips);
+  }
   head.append(
-    makeEl('span', 'hc-name', pokemon.species),
-    makeEl('span', 'hc-meta', [opponent ? '' : `Lv ${pokemon.level}`, condition, pokemon.status ? statusName(pokemon.status) : ''].filter(Boolean).join(' · ')),
+    title,
+    makeEl('span', 'hc-meta', [condition, pokemon.status ? statusName(pokemon.status) : ''].filter(Boolean).join(' · ')),
   );
   content.append(head);
   if (!opponent) {
@@ -2491,7 +2505,19 @@ function pokemonHoverContent(pokemon, { opponent = false } = {}) {
       stats.append(row);
     }
     const item = hoverSection('ITEM');
-    item.append(makeEl('div', '', pokemon.item || 'None'));
+    const itemRow = makeEl('div', 'hc-item');
+    if (pokemon.item) {
+      const known = state.dex.items.find(entry => entry.name === pokemon.item || entry.id === toId(pokemon.item)) ||
+        { id: toId(pokemon.item), name: pokemon.item };
+      const icon = document.createElement('img');
+      icon.className = 'hc-item-icon';
+      icon.alt = '';
+      setItemIcon(icon, known);
+      itemRow.append(icon, makeEl('span', '', known.name));
+    } else {
+      itemRow.append(makeEl('span', 'hc-empty', 'None'));
+    }
+    item.append(itemRow);
     content.append(stats, item);
   }
   const abilities = pokemonAbilitySection(pokemon, opponent);
