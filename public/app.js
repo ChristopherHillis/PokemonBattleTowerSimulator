@@ -16,13 +16,6 @@ const TYPE_COLORS = {
   Rock: '#b9a265', Ghost: '#8879c5', Dragon: '#7965dc', Dark: '#8e8179',
   Steel: '#8da6b6',
 };
-const BATTLE_TYPE_COLORS = {
-  Normal: '#e1ddc2', Fire: '#ffac7b', Water: '#91caff', Electric: '#ffeb75',
-  Grass: '#b5ef98', Ice: '#a9f3f5', Fighting: '#ffa092', Poison: '#e3a2f5',
-  Ground: '#f3cd86', Flying: '#c0caff', Psychic: '#ffa6cf', Bug: '#e1f283',
-  Rock: '#e4ce8d', Ghost: '#c1afff', Dragon: '#b7a5ff', Dark: '#d1c5b9',
-  Steel: '#c2d9e8',
-};
 const ITEM_ICON_OVERRIDES = {
   berry: '0',
   berserkgene: '0',
@@ -522,6 +515,21 @@ function saveTeamBank() {
   refreshTeamText();
 }
 
+// Swaps a team member with its neighbour (delta -1: up, +1: down). The first Pokémon leads.
+// The editor keeps showing the Pokémon it showed, wherever that one moves.
+function moveTeamMember(index, delta) {
+  const target = index + delta;
+  if (target < 0 || target >= state.team.length) return;
+  [state.team[index], state.team[target]] = [state.team[target], state.team[index]];
+  if (state.selected === index) state.selected = target;
+  else if (state.selected === target) state.selected = index;
+  renderRoster(); // also saves the team
+  // Keep the keyboard on the same arrow of the moved Pokémon, or the other arrow at either end.
+  const arrows = rosterList.querySelectorAll('.roster-entry')[target]?.querySelectorAll('.roster-move');
+  const arrow = arrows?.[delta < 0 ? 0 : 1];
+  (arrow && !arrow.disabled ? arrow : arrows?.[delta < 0 ? 1 : 0])?.focus();
+}
+
 function renderRoster() {
   rosterList.replaceChildren();
   if (!state.team.length) {
@@ -556,22 +564,19 @@ function renderRoster() {
     const types = document.createElement('span');
     types.className = 'roster-types';
     types.append(...species.types.map(makeTypeChip));
-    const heldItem = document.createElement('span');
-    heldItem.className = 'roster-item';
+    // The held item: a small icon on the lower right of the Pokémon's circle, as in the games'
+    // party screen. No icon when it holds nothing.
     if (set.item) {
       const item = state.dex.items.find(entry => entry.name === set.item || entry.id === toId(set.item)) ||
         { id: toId(set.item), name: set.item };
-      const image = document.createElement('img');
-      image.className = 'roster-item-icon';
-      image.alt = item.name;
-      image.title = item.name;
-      setItemIcon(image, item);
-      heldItem.append(image);
-    } else {
-      heldItem.classList.add('no-item');
-      heldItem.textContent = 'NO ITEM';
+      const heldItem = document.createElement('img');
+      heldItem.className = 'roster-item-icon';
+      heldItem.alt = `holding ${item.name}`;
+      heldItem.title = item.name;
+      setItemIcon(heldItem, item);
+      avatar.append(heldItem);
     }
-    subtitle.append(types, heldItem);
+    subtitle.append(types);
     meta.append(title, subtitle);
 
     const slot = document.createElement('span');
@@ -596,7 +601,20 @@ function renderRoster() {
       renderRoster();
       renderEditor().catch(error => showToast(error.message));
     });
-    entry.append(button, remove);
+    const order = document.createElement('span');
+    order.className = 'roster-order';
+    for (const [delta, symbol, label] of [[-1, '▲', 'up'], [1, '▼', 'down']]) {
+      const move = document.createElement('button');
+      move.type = 'button';
+      move.className = 'roster-move';
+      move.textContent = symbol;
+      move.title = delta < 0 && index === 1 ? 'Make lead' : `Move ${label}`;
+      move.setAttribute('aria-label', `Move ${title.textContent} ${label}`);
+      move.disabled = delta < 0 ? index === 0 : index === state.team.length - 1;
+      move.addEventListener('click', () => moveTeamMember(index, delta));
+      order.append(move);
+    }
+    entry.append(button, order, remove);
     rosterList.append(entry);
   });
   $('#team-count').innerHTML = `${String(state.team.length).padStart(2, '0')} <b>/ 06</b>`;
@@ -897,8 +915,15 @@ function renderSpeciesOptions() {
 function makeTypeChip(type, { battle = false } = {}) {
   const chip = document.createElement('span');
   chip.className = `type-chip${battle ? ' battle-type-chip' : ''}`;
+  if (battle) {
+    // The battle header: the type's first letter on the type's colour (W = Water, F = Fire...).
+    chip.textContent = type.charAt(0).toUpperCase();
+    chip.title = type;
+    chip.style.backgroundColor = TYPE_COLORS[type] || '#d6e0e5';
+    return chip;
+  }
   chip.textContent = type.toUpperCase();
-  const color = (battle ? BATTLE_TYPE_COLORS[type] : TYPE_COLORS[type]) || '#d6e0e5';
+  const color = TYPE_COLORS[type] || '#d6e0e5';
   chip.style.borderColor = `${color}b3`;
   chip.style.color = color;
   return chip;
@@ -1861,7 +1886,6 @@ function renderSide(side, pokemon, prefix) {
     resetBattleSpriteMotion(sprite);
     info.hidden = true;
     nameElement.textContent = '';
-    $(`#${prefix}-level`).textContent = '';
     hp.textContent = '';
     status.textContent = '';
     status.className = 'battle-status';
@@ -1885,10 +1909,8 @@ function renderSide(side, pokemon, prefix) {
   info.hidden = false;
   shadow.hidden = false;
   resetBattleSpriteMotion(sprite);
-  $(`#${prefix}-level`).textContent = `Lv.${pokemon.level}`;
   nameElement.textContent = formatName(pokemon);
-  const hpPercent = pokemon.maxhp ? Math.max(0, Math.min(100, Math.round((pokemon.hp / pokemon.maxhp) * 100))) : 0;
-  hp.textContent = `${hpPercent}%`;
+  hp.textContent = `${hpPercent(pokemon.hp, pokemon.maxhp)}%`;
   status.textContent = pokemon.status ? battleStatusCode(pokemon.status) : '—';
   status.className = `battle-status${pokemon.status ? ` status-${pokemon.status}` : ''}`;
   status.title = pokemon.status ? statusName(pokemon.status) : '';
@@ -1912,6 +1934,9 @@ function renderBattleTypes(pokemon, prefix) {
   const container = $(`#${prefix}-types`);
   const types = Array.isArray(pokemon?.types) ? pokemon.types : [];
   container.replaceChildren(...types.map(type => makeTypeChip(type, { battle: true })));
+  // The chips only show letters, so the full type names are given to screen readers here.
+  const owner = prefix === 'player' ? 'Your' : "Opponent's";
+  container.setAttribute('aria-label', `${owner} current types${types.length ? `: ${types.join(' / ')}` : ''}`);
 }
 
 function setRandomBattleBackground() {
@@ -1965,6 +1990,10 @@ function setHoverPokemon(pokemon, prefix) {
 function renderFieldState(field = {}) {
   const arena = $('#arena');
   const weather = String(field.weather || '').toLowerCase();
+  // Cloud Nine / Air Lock: the weather is still up (and counting down) but has no effect.
+  const suppressedBy = weather
+    ? [field.weatherSuppressors?.player, field.weatherSuppressors?.opponent].filter(Boolean)
+    : [];
   const durationLabel = turns => Number.isFinite(turns) && turns > 0
     ? ` · ${turns} ${turns === 1 ? 'turn' : 'turns'}`
     : '';
@@ -1974,12 +2003,19 @@ function renderFieldState(field = {}) {
     sandstorm: 'Sandstorm',
     hail: 'Hail',
   };
-  renderShowdownFieldVisuals(weather, Boolean(field.trickRoom), Boolean(field.gravity));
+  renderShowdownFieldVisuals(suppressedBy.length ? '' : weather, Boolean(field.trickRoom), Boolean(field.gravity));
 
   const badges = [];
   if (weatherNames[weather]) {
     const turns = durationLabel(field.weatherTurns);
-    badges.push({ label: `${weatherNames[weather]}${turns}`, className: `field-badge field-weather weather-${weather}`, title: `${weatherNames[weather]}${turns}` });
+    const suppressed = suppressedBy.length > 0;
+    badges.push({
+      label: `${weatherNames[weather]}${turns}`,
+      className: `field-badge field-weather weather-${weather}${suppressed ? ' weather-suppressed' : ''}`,
+      title: suppressed
+        ? `${weatherNames[weather]}${turns} · no effect while ${[...new Set(suppressedBy)].join(' / ')} is in play`
+        : `${weatherNames[weather]}${turns}`,
+    });
   }
   if (field.trickRoom) {
     const turns = durationLabel(field.trickRoomTurns);
@@ -2436,7 +2472,7 @@ function hoverSection(label) {
 // only what has been revealed (HP, possible abilities, and moves it has used).
 function pokemonHoverContent(pokemon, { opponent = false } = {}) {
   const content = document.createDocumentFragment();
-  const ratio = pokemon.maxhp > 0 ? Math.round((pokemon.hp / pokemon.maxhp) * 100) : 0;
+  const ratio = hpPercent(pokemon.hp, pokemon.maxhp);
   const condition = pokemon.fainted ? 'Fainted' : opponent ? `${ratio}% HP` : `${pokemon.hp}/${pokemon.maxhp} HP`;
   const head = makeEl('div', 'hc-head');
   head.append(
@@ -3017,13 +3053,19 @@ function activeHpSnapshot(battle) {
   return snapshot;
 }
 
+// The HP percentage shown for a Pokémon: rounded, but never 0% while it still has HP (a Pokémon
+// that hangs on with Focus Sash / Focus Band / Endure at 1 HP shows 1%).
+function hpPercent(hp, maxhp) {
+  if (!maxhp || hp <= 0) return 0;
+  return Math.max(1, Math.min(100, Math.round((hp / maxhp) * 100)));
+}
+
 function updateActiveHp(prefix, hp, maxhp) {
   const health = $(`#${prefix}-health`);
   const percentLabel = $(`#${prefix}-hp`);
   if (!health || !percentLabel || !maxhp) return;
-  const percentage = Math.max(0, Math.min(100, hp / maxhp * 100));
   setHealthBar(health, { hp, maxhp });
-  percentLabel.textContent = `${Math.round(percentage)}%`;
+  percentLabel.textContent = `${hpPercent(hp, maxhp)}%`;
 }
 
 async function playPokemonCry(pokemon, sidePrefix = null) {
@@ -3095,7 +3137,7 @@ const STAGE_COMMANDS = new Set([
 
 function emptyBattleField() {
   return {
-    weather: '', weatherTurns: null, trickRoom: false, trickRoomTurns: null, gravity: false, gravityTurns: null,
+    weather: '', weatherTurns: null, weatherSuppressors: { player: null, opponent: null }, trickRoom: false, trickRoomTurns: null, gravity: false, gravityTurns: null,
     hazards: { player: [], opponent: [] }, screens: { player: [], opponent: [] },
   };
 }
@@ -3206,11 +3248,27 @@ function applyStageLine(command, parts, visibleActive) {
   return result;
 }
 
+// Sets which ability (Cloud Nine, Air Lock) on this side's active Pokémon cancels the weather, and redraws
+// the weather if that changes whether it is cancelled.
+function setWeatherSuppressor(field, side, abilityName) {
+  field.weatherSuppressors ||= { player: null, opponent: null };
+  if ((field.weatherSuppressors[side] || null) === (abilityName || null)) return;
+  field.weatherSuppressors[side] = abilityName || null;
+  if (field.weather) renderFieldState(field);
+}
+
 // Applies one weather / hazard / screen log line to the visible field. Returns true if it changed.
 function applyFieldLine(command, parts, field) {
   const effect = effectId(parts[3] || parts[2]);
   field.hazards ||= { player: [], opponent: [] };
   field.screens ||= { player: [], opponent: [] };
+  // Gastro Acid ends the active Pokémon's ability, Cloud Nine / Air Lock included.
+  if (command === '-endability') {
+    const side = sideOfIdent(parts[2]);
+    if (!side || !field.weatherSuppressors?.[side]) return false;
+    field.weatherSuppressors[side] = null;
+    return true;
+  }
   if (command === '-weather') {
     if (parts.includes('[upkeep]')) return false;
     field.weather = parts[2] === 'none' ? '' : toId(parts[2]);
@@ -3508,7 +3566,8 @@ async function appendBattleLogEvents(lines, battle, transitions, previousBattle,
         const hpDelta = currentHp.hp - previous.hp;
         const change = command === '-damage' ? -hpDelta : hpDelta;
         if (maxhp > 0 && change !== 0) {
-          hpChangePercent = Math.max(1, Math.round(Math.abs(change) * 100 / maxhp));
+          // The change between the percentages shown, so 100% -> 1% (Focus Sash) reads -99%.
+          hpChangePercent = Math.max(1, Math.abs(hpPercent(previous.hp, maxhp) - hpPercent(currentHp.hp, maxhp)));
           const side = activeSlot.startsWith('p1') ? 'player' : 'opponent';
           const stack = stackBySide.get(side) || 0;
           stackBySide.set(side, stack + 1);
@@ -3567,6 +3626,7 @@ async function appendBattleLogEvents(lines, battle, transitions, previousBattle,
     }
     if (command === '-immune' && sidePrefix) showFloatingBattleText(sidePrefix, 'IMMUNE', 'float-immune');
     if (command === 'faint' && sidePrefix) {
+      setWeatherSuppressor(visualField, sidePrefix, null);
       appendEvent(event);
       const faintedPokemon = visibleActive.get(sidePrefix);
       if (faintedPokemon) void playPokemonCry(faintedPokemon, sidePrefix);
@@ -3611,6 +3671,7 @@ async function appendBattleLogEvents(lines, battle, transitions, previousBattle,
         }
         renderSide(side, visual, sidePrefix);
         visibleActive.set(sidePrefix, visual);
+        setWeatherSuppressor(visualField, sidePrefix, entrant.suppressesWeather || null);
         if (currentHp) {
           hpByActive.set(activeSlot, { hp: currentHp.hp, maxhp: visual.maxhp });
           updateActiveHp(sidePrefix, currentHp.hp, visual.maxhp);

@@ -146,6 +146,10 @@ function pokemonSummary(pokemon, { revealMoves = false, slot = 0, hidden = false
     // Every effect in VOLATILE_EFFECTS (battle-data.js), so the page can draw whichever it supports.
     volatiles: Object.fromEntries(VOLATILE_IDS.map(id => [id, volatileValue(pokemon, id)])),
   };
+  // Cloud Nine / Air Lock: the page cancels the weather's look the moment this Pokémon switches in.
+  // (Gens 3-4 do not announce these abilities in the log.)
+  const weatherSuppressor = weatherSuppressingAbility(pokemon);
+  if (weatherSuppressor) summary.suppressesWeather = weatherSuppressor;
   if (revealMoves === true) {
     const nature = pokemon.set.nature || 'Serious';
     Object.assign(summary, {
@@ -164,7 +168,9 @@ function pokemonSummary(pokemon, { revealMoves = false, slot = 0, hidden = false
     summary.moves = pokemon.moveSlots
       .filter(move => revealMoves === 'used' ? move.used : true)
       .map(move => {
-        const hiddenPower = move.id === 'hiddenpower' ? hiddenPowerMoveInfo(pokemon) : null;
+        // The opponent's Hidden Power shows as plain "Hidden Power", as in Showdown: its type (from
+        // the IVs) is not sent to the page, so neither its name nor its animation gives it away.
+        const hiddenPower = move.id === 'hiddenpower' && revealMoves === true ? hiddenPowerMoveInfo(pokemon) : null;
         return {
           id: move.id,
           name: moveDisplayName({ id: move.id, name: move.move, type: hiddenPower?.type }),
@@ -199,6 +205,22 @@ function getSideScreens(side) {
     }));
 }
 
+// The ability name if this Pokémon's ability cancels weather's effects (Cloud Nine, Air Lock), else ''.
+function weatherSuppressingAbility(pokemon) {
+  if (!pokemon || pokemon.fainted || pokemon.ignoringAbility()) return '';
+  const ability = pokemon.getAbility();
+  return ability.suppressWeather ? ability.name : '';
+}
+
+// For each side, the ability of its active Pokémon that is cancelling the weather, if any. While
+// either is set the weather stays on the field (and keeps counting down) but has no effect.
+function getWeatherSuppressors(battle) {
+  return Object.fromEntries([['player', battle.p1], ['opponent', battle.p2]].map(([key, side]) => [
+    key,
+    side.active.map(weatherSuppressingAbility).find(Boolean) || null,
+  ]));
+}
+
 function getFieldState(battle) {
   const weatherState = battle.field.weatherState;
   const trickRoom = battle.field.pseudoWeather.trickroom;
@@ -206,6 +228,7 @@ function getFieldState(battle) {
   return {
     weather: battle.field.weather || '',
     weatherTurns: weatherState?.duration ?? null,
+    weatherSuppressors: getWeatherSuppressors(battle),
     trickRoom: Boolean(trickRoom),
     trickRoomTurns: trickRoom?.duration ?? null,
     gravity: Boolean(gravity),

@@ -172,8 +172,6 @@ h1 em { color: var(--acid); font-weight: 500; font-style: normal; }
   .history-team { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .roster-subtitle { flex-wrap: wrap; }
   .roster-types { flex: 0 0 100%; flex-wrap: wrap; }
-  .roster-item { margin-top: 2px; }
-  .roster-item::before { content: none; }
 }
 .roster-panel { display: flex; flex-direction: column; }
 .roster-panel > #team-roster-view { display: flex; flex: 1; flex-direction: column; }
@@ -202,7 +200,12 @@ h1 em { color: var(--acid); font-weight: 500; font-style: normal; }
 .team-select-button { min-width: 0; padding: 8px 3px; border: 1px solid rgba(134,154,165,.22); background: #192630; color: #aab5b0; font: 8px var(--mono); cursor: pointer; }
 .team-select-button:hover, .team-select-button.active { border-color: rgba(196,238,118,.55); background: rgba(196,238,118,.1); color: var(--acid); }
 .roster-list { display: grid; gap: 2px; padding: 9px; }
-.roster-entry { display: grid; grid-template-columns: minmax(0, 1fr) 28px; gap: 3px; align-items: center; }
+.roster-entry { display: grid; grid-template-columns: minmax(0, 1fr) 22px 28px; gap: 3px; align-items: center; }
+/* ▲ / ▼: change the team order (the first Pokémon leads). */
+.roster-order { display: grid; grid-template-rows: 1fr 1fr; gap: 2px; }
+.roster-move { width: 22px; height: 26px; padding: 0; border: 1px solid rgba(255,255,255,.1); background: transparent; color: #87949b; font: 9px var(--mono); line-height: 1; cursor: pointer; transition: border-color .16s, color .16s; }
+.roster-move:hover:not(:disabled), .roster-move:focus-visible { border-color: rgba(196, 238, 118, .5); color: var(--acid); }
+.roster-move:disabled { opacity: .25; cursor: default; }
 .roster-card { position: relative; width: 100%; min-height: 72px; display: grid; grid-template-columns: 39px minmax(0, 1fr) 22px; gap: 10px; align-items: center; padding: 8px 10px; border: 1px solid transparent; background: transparent; text-align: left; cursor: pointer; transition: background .16s, border-color .16s; }
 .roster-card:hover { background: rgba(255,255,255,.025); }
 .roster-card.selected { border-color: rgba(196, 238, 118, .34); background: linear-gradient(90deg, rgba(196, 238, 118, .075), rgba(196, 238, 118, .015)); }
@@ -214,18 +217,18 @@ h1 em { color: var(--acid); font-weight: 500; font-style: normal; }
 .add-pokemon-button span { margin: 0; font-size: 15px; }
 .roster-empty { padding: 25px 12px; color: #8d9ba4; font-size: 11px; line-height: 1.5; text-align: center; }
 .editor-empty { padding: 35px 20px; color: #8d9ba4; font-size: 12px; text-align: center; }
-.roster-avatar { display: grid; place-items: center; width: 37px; height: 37px; border-radius: 50%; background: radial-gradient(circle at 50% 70%, #35424a, #202c35 70%); }
+.roster-avatar { position: relative; display: grid; place-items: center; width: 37px; height: 37px; border-radius: 50%; background: radial-gradient(circle at 50% 70%, #35424a, #202c35 70%); }
 .roster-avatar img { width: 42px; height: 42px; object-fit: contain; image-rendering: pixelated; }
 .roster-meta { min-width: 0; }
 .roster-title, .roster-subtitle { display: block; }
 .roster-title { overflow: hidden; color: #e6ece8; font: 600 12px var(--display); text-overflow: ellipsis; white-space: nowrap; }
-.roster-subtitle { display: flex; align-items: center; gap: 4px; margin-top: 5px; color: #84919b; font: 9px var(--mono); }
-.roster-types { min-width: 0; display: inline-flex; gap: 3px; overflow: visible; }
-.roster-types .type-chip { flex: 0 0 auto; white-space: nowrap; }
-.roster-item { flex: 0 0 auto; display: inline-flex; align-items: center; }
-.roster-item::before { content: '·'; margin-right: 5px; }
-.roster-item-icon { width: 18px; height: 18px; object-fit: contain; image-rendering: pixelated; }
-.roster-item.no-item { color: #687780; font-size: 8px; }
+/* The type chips' row. */
+.roster-subtitle { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; row-gap: 3px; margin-top: 5px; color: #84919b; font: 9px var(--mono); }
+/* Never wider than the card's text column: a second type drops to the next line if it must. */
+.roster-types { flex: none; max-width: 100%; display: inline-flex; flex-wrap: wrap; gap: 3px; }
+.roster-types .type-chip { flex: 0 0 auto; padding: 2px 4px; letter-spacing: .03em; white-space: nowrap; }
+/* Held item: on the lower right of the Pokémon's circle, as in the games' party screen. */
+.roster-avatar .roster-item-icon { position: absolute; right: -7px; bottom: -6px; width: 20px; height: 20px; object-fit: contain; image-rendering: pixelated; filter: drop-shadow(0 1px 1px rgba(0,0,0,.8)); pointer-events: auto; }
 .roster-slot { color: #586671; font: 9px var(--mono); text-align: right; }
 .roster-card.selected .roster-slot { color: var(--acid); }
 .roster-footer { display: flex; gap: 11px; align-items: center; margin-top: auto; padding: 17px 19px; border-top: 1px solid rgba(134, 154, 165, .13); color: #c4cfcc; font: 10px var(--mono); letter-spacing: .07em; }
@@ -436,6 +439,8 @@ h1 em { color: var(--acid); font-weight: 500; font-style: normal; }
 .field-weather.weather-sunnyday { border-color: rgba(229,198,80,.5); color: #f4d978; }
 .field-weather.weather-sandstorm { border-color: rgba(210,173,105,.5); color: #e3c18a; }
 .field-weather.weather-hail { border-color: rgba(128,201,210,.5); color: #a8e3e9; }
+/* Cloud Nine / Air Lock: the weather is still up but has no effect. */
+.field-weather.weather-suppressed { opacity: .6; text-decoration: line-through; text-decoration-thickness: 1.5px; border-style: dashed; }
 .field-trick-room { border-color: rgba(184,130,235,.6); color: #d9b8ff; }
 .field-screen-reflect { border-color: rgba(112,196,237,.5); color: #a9ddf7; }
 .field-screen-lightscreen { border-color: rgba(229,198,80,.5); color: #f4dc8c; }
@@ -498,11 +503,13 @@ h1 em { color: var(--acid); font-weight: 500; font-style: normal; }
 .battle-name-row { display: flex; justify-content: flex-start; align-items: baseline; gap: 6px; min-width: 0; margin-bottom: 0; }
 .battle-types { display: flex; flex: 0 0 auto; align-items: center; gap: 3px; min-width: 0; overflow: hidden; }
 .battle-types .type-chip { padding: 1px 3px; font-size: 6px; letter-spacing: .03em; }
-.battle-types .battle-type-chip { padding: 2px 4px; border-width: 1px; background: rgba(8,14,18,.88); font: 800 8px/1 var(--mono); letter-spacing: .04em; text-shadow: 0 1px 2px #000; }
+/* One letter per type on the type's colour (the colour is set per chip). */
+.battle-types .battle-type-chip { display: inline-grid; place-items: center; width: 13px; height: 13px; padding: 0; border: 0; border-radius: 2px; color: #10181c; font: 800 8px/1 var(--mono); letter-spacing: 0; text-shadow: none; }
 .battle-name-row b { min-width: 0; overflow: hidden; color: #eff3ea; font: 600 12px var(--display); text-overflow: ellipsis; white-space: nowrap; }
 .battle-name-separator { color: #71817e; font: 8px var(--mono); }
-.battle-status { overflow: hidden; color: #9aa8a6; font: 700 7px/1 var(--mono); text-overflow: ellipsis; white-space: nowrap; }
-.battle-level { margin-left: auto; color: #96a4a5; font: 8px var(--mono); white-space: nowrap; }
+/* The status badge never shrinks: when the row is tight only the name shortens (with an ellipsis). */
+.battle-status { flex: none; color: #9aa8a6; font: 700 7px/1 var(--mono); white-space: nowrap; }
+.battle-name-separator { flex: none; }
 .battle-health-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .health-track { height: 6px; overflow: hidden; border: 1px solid rgba(0,0,0,.4); background: #35423c; }
 .health-fill { display: block; height: 100%; width: 100%; background: #9edb73; transition: width .45s ease, background .3s; }
@@ -770,10 +777,12 @@ body.hover-cards-suppressed .battle-mon-info:hover ~ .battle-stat-tooltip { disp
   .nature-field .select-control { flex: 1; width: auto; }
   .field-grid > .field-block { grid-template-columns: minmax(130px, 46%) minmax(0, 1fr); }
   .roster-list { padding: 6px; gap: 2px; }
-  .roster-entry { grid-template-columns: minmax(0,1fr) 24px; }
+  .roster-entry { grid-template-columns: minmax(0,1fr) 20px 24px; }
+  .roster-move { width: 20px; height: 24px; }
   .roster-card { grid-template-columns: 32px minmax(0,1fr) 15px; gap: 7px; min-height: 62px; padding: 6px; }
   .roster-remove { width: 24px; height: 26px; }
   .roster-avatar, .roster-avatar img { width: 32px; height: 32px; }
+  .roster-avatar .roster-item-icon { width: 18px; height: 18px; }
   .roster-title { font-size: 10px; }
   .roster-subtitle { font-size: 8px; }
   .battle-heading { gap: 6px; }
@@ -784,7 +793,7 @@ body.hover-cards-suppressed .battle-mon-info:hover ~ .battle-stat-tooltip { disp
   .battle-mon-info { padding: 6px 7px; }
   .battle-name-row { gap: 4px; }
   .battle-name-row b { font-size: 10px; }
-  .battle-status, .battle-level, .battle-hp-percent { font-size: 7px; }
+  .battle-status, .battle-hp-percent { font-size: 7px; }
   .battle-sprite { max-width: 120px; height: 125px; }
   .battle-sprite.foe-sprite { max-width: 84px; height: 87px; }
   .ally-sprite { max-width: 140px; height: 135px; }
@@ -821,7 +830,6 @@ body.hover-cards-suppressed .battle-mon-info:hover ~ .battle-stat-tooltip { disp
 }
 .opponent-side .battle-sprite, .opponent-side .sprite-shadow { top: clamp(58px, 9vh, 64px); }
 .battle-name-row { justify-content: center; }
-.battle-level { margin-left: 0; }
 .battle-effects { justify-content: center; }
 .battle-health-row .health-track { border: 0; }
 body.battle-view-active #action-heading span:last-child { display: none; }
