@@ -127,6 +127,55 @@ export function legalOptions(side) {
   return options.length ? options : ['default'];
 }
 
+// ---- Pointless moves --------------------------------------------------------------------------
+// In Gens 3 and 4 Rapid Spin is a 20-power attack whose real use is clearing the user's side. With
+// nothing to clear it is almost never right, but when every option scores about the same (a
+// doomed Pokémon, an even matchup) the final weighted-random pick would still choose it as often
+// as a real attack. So it is dropped while there is nothing to clear and another attack can hit.
+const SPIN_CLEARS = ['spikes', 'toxicspikes', 'stealthrock'];
+
+// Hazards only matter while a teammate is left to switch in over them.
+function hasSomethingToSpin(pokemon) {
+  const teammateLeft = pokemon.side.pokemon.some(ally => ally !== pokemon && !ally.fainted && ally.hp > 0);
+  return (teammateLeft && SPIN_CLEARS.some(id => pokemon.side.sideConditions[id])) ||
+    Boolean(pokemon.volatiles.leechseed || pokemon.volatiles.partiallytrapped);
+}
+
+// Can this move damage the target at all (type immunity and the absorbing abilities of Gens 3-4)?
+function canHit(battle, target, move) {
+  if (move.category === 'Status') return false;
+  if (!target.runImmunity(move.type, false)) return false;
+  const absorbs = { Water: ['waterabsorb'], Electric: ['voltabsorb', 'motordrive'], Fire: ['flashfire'], Ground: ['levitate'] };
+  if (absorbs[move.type]?.includes(target.ability)) return false;
+  if (target.ability === 'wonderguard' && battle.dex.getEffectiveness(move.type, target) <= 0) return false;
+  return true;
+}
+
+function withoutPointlessSpin(battle, side, options) {
+  const pokemon = side.active[0];
+  const target = side.foe.active[0];
+  if (!pokemon || pokemon.fainted || !target || target.fainted) return options;
+  // A spin that cannot hit (a Ghost) clears nothing either.
+  if (hasSomethingToSpin(pokemon) && canHit(battle, target, battle.dex.moves.get('rapidspin'))) return options;
+  const moveAt = option => {
+    const match = /^move (\d)$/.exec(option);
+    const slot = match && pokemon.moveSlots[Number(match[1]) - 1];
+    return slot ? battle.dex.moves.get(slot.id) : null;
+  };
+  const isSpin = option => moveAt(option)?.id === 'rapidspin';
+  if (!options.some(isSpin)) return options;
+  const otherAttack = options.some(option => {
+    const move = moveAt(option);
+    return move && move.id !== 'rapidspin' && canHit(battle, target, move);
+  });
+  return otherAttack ? options.filter(option => !isSpin(option)) : options;
+}
+
+// The options the search considers: the legal ones, minus pointless ones.
+function searchOptions(battle, side) {
+  return withoutPointlessSpin(battle, side, legalOptions(side));
+}
+
 // Makes a choice in a cloned battle; an option Showdown refuses (a hidden trap) falls back to 'default'.
 function choose(battle, sideId, option) {
   if (battle.choose(sideId, option)) return;
@@ -231,7 +280,7 @@ function decided(stats, options, remaining, share) {
 
 // Runs the search and returns the option the AI side should send to the live battle.
 export function chooseSearchAction(battle, sideId = 'p2', settings = SEARCH_SETTINGS) {
-  const rootOptions = legalOptions(battle[sideId]);
+  const rootOptions = searchOptions(battle, battle[sideId]);
   if (rootOptions.length <= 1) return rootOptions[0] || 'default';
 
   const foeId = sideId === 'p1' ? 'p2' : 'p1';
@@ -250,7 +299,7 @@ export function chooseSearchAction(battle, sideId = 'p2', settings = SEARCH_SETT
     const path = [];
     let node = root;
     for (let depth = 0; depth < settings.maxDepth && !sim.ended; depth += 1) {
-      const options = { p1: legalOptions(sim.p1), p2: legalOptions(sim.p2) };
+      const options = { p1: searchOptions(sim, sim.p1), p2: searchOptions(sim, sim.p2) };
       if (depth === 0) options[sideId] = options[sideId].filter(option => rootOptions.includes(option));
       if (!options.p1.length && !options.p2.length) break;
       const picks = {

@@ -122,6 +122,23 @@ function hazardMoveUtility(battle, source, target, moveData) {
   return Math.min(24, 8 + eligible * 2 - existingLayers * 3);
 }
 
+// Rapid Spin (no stat boost in Gens 3-4) is worth what it clears from the user's side: hazards,
+// counted per Pokémon still to switch in (none left: hazards are worth nothing), plus Leech Seed and
+// binding on the user. Nothing to clear: 0.
+function rapidSpinUtility(source) {
+  const conditions = source.side.sideConditions;
+  const benched = source.side.pokemon.filter(pokemon => !pokemon.fainted && !pokemon.isActive).length;
+  let score = 0;
+  if (benched) {
+    if (conditions.stealthrock) score += 4 + benched * 2;
+    const layers = (Number(conditions.spikes?.layers) || 0) + (Number(conditions.toxicspikes?.layers) || 0);
+    score += layers * (2 + benched);
+  }
+  if (source.volatiles.leechseed) score += 12;
+  if (source.volatiles.partiallytrapped) score += 6;
+  return Math.min(30, score);
+}
+
 function focusPunchUtility(battle, source, target, moveData) {
   if (source.volatiles.substitute || target.volatiles.mustrecharge) return 26;
   const focusPriority = moveData.priority || 0;
@@ -167,6 +184,7 @@ function moveUtility(battle, source, target, moveData) {
   if (moveData.id === 'focuspunch') score += focusPunchUtility(battle, source, target, moveData);
 
   score += hazardMoveUtility(battle, source, target, moveData);
+  if (moveData.id === 'rapidspin') score += rapidSpinUtility(source);
   if (moveData.weather) score += weatherMoveUtility(battle, source, moveData);
   if (moveData.forceSwitch) {
     score += 8 + Object.values(target.boosts).filter(boost => boost > 0).length * 3;

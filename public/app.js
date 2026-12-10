@@ -2447,8 +2447,22 @@ const HOVER_CARD_CSS = `
 #hover-card .hc-row small { margin-left: 6px; font-weight: 400; opacity: .85; }
 #hover-card .hc-ability-name { font-weight: 600; }
 #hover-card .hc-ability-desc { line-height: 1.35; }
-#hover-card .stage-up b { color: var(--acid, #b6f23d); }
-#hover-card .stage-down b { color: var(--coral, #ff6b5e); }
+#hover-card .hc-stat-grid { display: grid; grid-template-columns: auto repeat(3, minmax(34px, auto)); column-gap: 10px; row-gap: 1px;
+  font-variant-numeric: tabular-nums; }
+#hover-card .hc-stat-grid > :not(:first-child):not(.hc-stat-name) { text-align: right; }
+#hover-card .hc-stat-head { font-size: 9px; letter-spacing: .06em; opacity: .5; text-transform: uppercase; }
+#hover-card .hc-stat-name { white-space: nowrap; }
+#hover-card .hc-stat-base, #hover-card .hc-stat-ev { opacity: .7; }
+#hover-card .hc-stat-ev.none { opacity: .35; }
+#hover-card .hc-stat-now small { margin-left: 3px; font-size: 10px; }
+#hover-card .hc-nature { margin-left: 3px; font-size: 8px; font-style: normal; vertical-align: 1px; }
+#hover-card .hc-nature.plus { color: var(--acid, #b6f23d); }
+#hover-card .hc-nature.minus { color: var(--coral, #ff6b5e); }
+#hover-card .hc-base-strip { display: grid; grid-template-columns: repeat(6, 1fr); gap: 2px; font-variant-numeric: tabular-nums; text-align: center; }
+#hover-card .hc-base-cell { display: flex; flex-direction: column; line-height: 1.2; }
+#hover-card .hc-base-cell small { font-size: 9px; opacity: .55; }
+#hover-card .stage-up b, #hover-card b.stage-up { color: var(--acid, #b6f23d); }
+#hover-card .stage-down b, #hover-card b.stage-down { color: var(--coral, #ff6b5e); }
 #hover-card .hc-pp { font-variant-numeric: tabular-nums; opacity: .75; }
 #hover-card .hc-move-empty { opacity: .55; }
 #hover-card .hc-empty { opacity: .65; }
@@ -2495,15 +2509,7 @@ function pokemonHoverContent(pokemon, { opponent = false } = {}) {
   );
   content.append(head);
   if (!opponent) {
-    const stats = hoverSection('STATS');
-    for (const [stat, label] of STATS) {
-      const stage = pokemon.boosts?.[stat] || 0;
-      const row = makeEl('div', `hc-row${stage > 0 ? ' stage-up' : stage < 0 ? ' stage-down' : ''}`);
-      const value = makeEl('b', '', String(pokemon.stats?.[stat] ?? '—'));
-      if (stage) value.append(makeEl('small', '', `${stage > 0 ? '+' : ''}${stage}`));
-      row.append(makeEl('span', '', label), value);
-      stats.append(row);
-    }
+    const stats = playerStatsSection(pokemon);
     const item = hoverSection('ITEM');
     const itemRow = makeEl('div', 'hc-item');
     if (pokemon.item) {
@@ -2533,10 +2539,55 @@ function pokemonHoverContent(pokemon, { opponent = false } = {}) {
   }
   content.append(moves);
   if (opponent) {
+    const baseStats = opponentBaseStatsSection(pokemon);
+    if (baseStats) content.append(baseStats);
     const speed = opponentSpeedSection(pokemon);
     if (speed) content.append(speed);
   }
   return content;
+}
+
+// The player's own Pokémon: one row per stat with its base stat, EVs and current value (with any
+// stage). The nature's raised and lowered stats are marked ▲ / ▼ beside the stat name.
+function playerStatsSection(pokemon) {
+  const section = hoverSection('STATS');
+  const baseStats = getSpecies(pokemon)?.baseStats || {};
+  const nature = state.dex.natures.find(entry => toId(entry.name) === toId(pokemon.nature));
+  const grid = makeEl('div', 'hc-stat-grid');
+  grid.append(makeEl('span', 'hc-stat-head', ''), makeEl('span', 'hc-stat-head', 'Base'),
+    makeEl('span', 'hc-stat-head', 'EV'), makeEl('span', 'hc-stat-head', 'Now'));
+  for (const [stat, label] of STATS) {
+    const stage = pokemon.boosts?.[stat] || 0;
+    const natureMark = nature?.plus === stat ? 'plus' : nature?.minus === stat ? 'minus' : '';
+    const name = makeEl('span', 'hc-stat-name', label.replace('SP.ATK', 'SPA').replace('SP.DEF', 'SPD').replace('SPEED', 'SPE'));
+    if (natureMark) {
+      const mark = makeEl('i', `hc-nature ${natureMark}`, natureMark === 'plus' ? '▲' : '▼');
+      mark.title = `${nature.name} nature: ${natureMark === 'plus' ? '+10%' : '−10%'}`;
+      name.append(mark);
+    }
+    const now = makeEl('b', `hc-stat-now${stage > 0 ? ' stage-up' : stage < 0 ? ' stage-down' : ''}`, String(pokemon.stats?.[stat] ?? '—'));
+    if (stage) now.append(makeEl('small', '', `${stage > 0 ? '+' : ''}${stage}`));
+    const ev = Number(pokemon.evs?.[stat]) || 0;
+    grid.append(name, makeEl('span', 'hc-stat-base', String(baseStats[stat] ?? '—')),
+      makeEl('span', `hc-stat-ev${ev ? '' : ' none'}`, String(ev)), now);
+  }
+  section.append(grid);
+  return section;
+}
+
+// The opponent's base stats on one line (its EVs and nature are not known).
+function opponentBaseStatsSection(pokemon) {
+  const baseStats = getSpecies(pokemon)?.baseStats;
+  if (!baseStats) return null;
+  const section = hoverSection('BASE STATS');
+  const strip = makeEl('div', 'hc-base-strip');
+  for (const [stat] of STATS) {
+    const cell = makeEl('span', 'hc-base-cell');
+    cell.append(makeEl('small', '', ({ hp: 'HP', atk: 'Atk', def: 'Def', spa: 'SpA', spd: 'SpD', spe: 'Spe' })[stat]), makeEl('b', '', String(baseStats[stat] ?? '—')));
+    strip.append(cell);
+  }
+  section.append(strip);
+  return section;
 }
 
 function pokemonAbilitySection(pokemon, opponent) {
