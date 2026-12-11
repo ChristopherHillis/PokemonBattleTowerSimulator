@@ -1,4 +1,4 @@
-import { playShowdownMove, playShowdownPrepare, positionSideWalls, renderSideWalls } from './showdown-animations.js?v=0.4.8';
+import { playShowdownMove, playShowdownPrepare, playShowdownStatus, positionSideWalls, renderSideWalls } from './showdown-animations.js?v=0.4.9';
 // Facilities, stats, Hidden Power, hazards, volatile effects and sprite names live in ONE module that the
 // server also imports, so the page and the server can never disagree.
 import {
@@ -3205,6 +3205,60 @@ function updateHudVolatile(prefix, pokemon, volatile, value) {
 // has finished playing, and it is always the final authority.
 // How long the log waits after a move line: at least this long, or the move's own animation plus a beat.
 const MOVE_MIN_WAIT_MS = 720;
+// A Pokémon that flinched, was fully paralyzed or is frozen: its animation plays, then the battle holds
+// so the player sees it happen before the next action (about a second in all).
+const CANT_MOVE_PROCS = new Set(['flinch', 'par', 'frz']);
+const CANT_MOVE_HOLD_MS = 350;
+const CANT_MOVE_MIN_MS = 1000;
+// Showdown's own status animations are faint (a 20%-opacity spark, a 1px shake), so a tinted flash
+// and shake on the sprite makes the proc unmistakable. Only filter and translate are animated: the
+// sprite keeps its drop shadow, and Showdown's transform-based animations are left alone.
+const SPRITE_SHADOW = 'drop-shadow(0 9px 8px rgba(0,0,0,.4))';
+const CANT_MOVE_FLASHES = {
+  par: {
+    duration: 900,
+    frames: [
+      { filter: SPRITE_SHADOW, translate: '0 0' },
+      { filter: `${SPRITE_SHADOW} brightness(1.7) sepia(1) saturate(4) hue-rotate(5deg) drop-shadow(0 0 10px #ffe34d)`, translate: '-4px 0', offset: 0.1 },
+      { filter: SPRITE_SHADOW, translate: '4px 0', offset: 0.22 },
+      { filter: `${SPRITE_SHADOW} brightness(1.7) sepia(1) saturate(4) hue-rotate(5deg) drop-shadow(0 0 10px #ffe34d)`, translate: '-4px 0', offset: 0.34 },
+      { filter: SPRITE_SHADOW, translate: '3px 0', offset: 0.46 },
+      { filter: `${SPRITE_SHADOW} brightness(1.5) sepia(1) saturate(3) hue-rotate(5deg) drop-shadow(0 0 8px #ffe34d)`, translate: '-2px 0', offset: 0.6 },
+      { filter: SPRITE_SHADOW, translate: '0 0' },
+    ],
+  },
+  frz: {
+    duration: 1000,
+    frames: [
+      { filter: SPRITE_SHADOW, translate: '0 0' },
+      { filter: `${SPRITE_SHADOW} grayscale(.5) brightness(1.25) sepia(.4) hue-rotate(160deg) saturate(2.4) drop-shadow(0 0 9px #9fe8ff)`, translate: '-2px 0', offset: 0.15 },
+      { filter: `${SPRITE_SHADOW} grayscale(.5) brightness(1.25) sepia(.4) hue-rotate(160deg) saturate(2.4) drop-shadow(0 0 9px #9fe8ff)`, translate: '2px 0', offset: 0.25 },
+      { filter: `${SPRITE_SHADOW} grayscale(.5) brightness(1.25) sepia(.4) hue-rotate(160deg) saturate(2.4) drop-shadow(0 0 9px #9fe8ff)`, translate: '0 0', offset: 0.35 },
+      { filter: `${SPRITE_SHADOW} grayscale(.5) brightness(1.25) sepia(.4) hue-rotate(160deg) saturate(2.4) drop-shadow(0 0 9px #9fe8ff)`, translate: '0 0', offset: 0.75 },
+      { filter: SPRITE_SHADOW, translate: '0 0' },
+    ],
+  },
+  flinch: {
+    duration: 650,
+    frames: [
+      { filter: SPRITE_SHADOW, translate: '0 0' },
+      { filter: `${SPRITE_SHADOW} brightness(1.9) drop-shadow(0 0 6px rgba(255,255,255,.9))`, translate: 'var(--flinch-back) -4px', offset: 0.18 },
+      { filter: SPRITE_SHADOW, translate: 'calc(var(--flinch-back) / -3) 0', offset: 0.45 },
+      { filter: SPRITE_SHADOW, translate: '0 0' },
+    ],
+  },
+};
+
+function playCantMoveFlash(side, status) {
+  const sprite = document.querySelector(`#${side}-sprite`);
+  const flash = CANT_MOVE_FLASHES[status];
+  if (!sprite || !flash || typeof sprite.animate !== 'function') return;
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // The player's Pokémon recoils left, the opponent's right (away from the other side).
+  sprite.style.setProperty('--flinch-back', side === 'player' ? '-14px' : '14px');
+  const frames = reduced ? flash.frames.map(frame => ({ ...frame, translate: '0 0' })) : flash.frames;
+  sprite.animate(frames, { duration: flash.duration, easing: 'ease-out' });
+}
 const MOVE_ANIMATION_PADDING_MS = 120;
 const MOVE_ANIMATION_MAX_WAIT_MS = 3500;
 const STAGE_COMMANDS = new Set([
@@ -3685,6 +3739,14 @@ async function appendBattleLogEvents(lines, battle, transitions, previousBattle,
         showFloatingBattleText(floatSide, labels[command], className, stack);
         stackBySide.set(floatSide, stack + 1);
       }
+      // Flinch, full paralysis and freeze: Showdown's status animation on the Pokémon, then a beat
+      // so it reads before the next action plays.
+      if (command === 'cant' && CANT_MOVE_PROCS.has(parts[3]) && floatSide) {
+        const animationMs = playShowdownStatus(parts[3], floatSide);
+        playCantMoveFlash(floatSide, parts[3]);
+        const flashMs = CANT_MOVE_FLASHES[parts[3]]?.duration || 0;
+        visualBeat = Math.max(visualBeat, Math.max(animationMs, flashMs) + CANT_MOVE_HOLD_MS, CANT_MOVE_MIN_MS);
+      }
     }
     if (command === '-crit' && sidePrefix) {
       const stack = stackBySide.get(sidePrefix) || 0;
@@ -4087,7 +4149,7 @@ async function changeFacility(facility, { reload = false } = {}) {
   }
   state.facility = facility;
   try { localStorage.setItem(facilityKey(state.gen), facility); } catch { }
-  $('#floor-number').textContent = String(currentFloor()).padStart(2, '0');
+  $('#floor-number').textContent = String(currentFloor());
   applyFacilityLabels(facility);
   const generatedTeamFacility = isGeneratedTeamFacility(facility);
   document.querySelector('.builder-grid').hidden = generatedTeamFacility;
@@ -4132,7 +4194,7 @@ function finishBattle(battle) {
   stopBattleMusic();
   const result = recordBattleResult(battle.winner, battle.player.name, battle.nextPlayerTeam);
   const fought = result?.fought ?? state.battleFloor ?? currentFloor();
-  $('#floor-number').textContent = String(fought).padStart(2, '0');
+  $('#floor-number').textContent = String(fought);
   $('#battle-result').hidden = false;
   $('#result-title').textContent = result
     ? (result.didWin ? 'Floor cleared!' : 'Run ended.')
@@ -4262,7 +4324,7 @@ async function startBattle() {
     state.currentLogSide = null;
     $('#battle-turn-message').replaceChildren();
     $('#battle-result').hidden = true;
-    $('#floor-number').textContent = String(currentFloor()).padStart(2, '0');
+    $('#floor-number').textContent = String(currentFloor());
     await renderBattle(battle, true);
   } catch (requestError) {
     stopBattleMusic();
@@ -4352,7 +4414,7 @@ function bindBattleEvents() {
     $('#builder-screen').hidden = false;
     failRun(state.save);
     if (isGeneratedTeamFacility(state.facility)) state.team = [];
-    $('#floor-number').textContent = String(currentFloor()).padStart(2, '0');
+    $('#floor-number').textContent = String(currentFloor());
     showToast(`Run ended on floor ${endedOn}.`);
   });
   leaveDialog.addEventListener('click', event => {
@@ -4393,7 +4455,7 @@ function bindBattleEvents() {
     if (isGeneratedTeamFacility(state.facility)) state.team = [];
     renderRoster();
     if (!isGeneratedTeamFacility(state.facility)) renderEditor().catch(error => showToast(error.message));
-    $('#floor-number').textContent = String(currentFloor()).padStart(2, '0');
+    $('#floor-number').textContent = String(currentFloor());
     showToast('Saved run closed. Start a new run from the team builder.');
   });
   $('#team-tab').addEventListener('click', () => setBuilderView(false));
@@ -4442,7 +4504,7 @@ async function changeGeneration(gen) {
     $('#builder-error').hidden = true;
     state.busy = false;
     await changeFacility(savedFacilityFor(gen), { reload: true });
-    $('#floor-number').textContent = String(currentFloor()).padStart(2, '0');
+    $('#floor-number').textContent = String(currentFloor());
     $('#team-tab').click(); // back to the builder view, as a facility change does
     offerSavedRun();
   } catch (error) {
@@ -4471,7 +4533,7 @@ async function initialize() {
     bindEditorEvents();
     bindBattleEvents();
     await changeFacility(state.facility, { reload: true });
-    $('#floor-number').textContent = String(currentFloor()).padStart(2, '0');
+    $('#floor-number').textContent = String(currentFloor());
     $('#start-battle').disabled = false;
     $('#builder-error').hidden = true;
     offerSavedRun();

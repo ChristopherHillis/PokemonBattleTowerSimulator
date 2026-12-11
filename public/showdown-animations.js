@@ -481,6 +481,20 @@ export function playShowdownMove(moveId, userSide, targetSide, { keepAttackerHom
   return totalDuration(scene, [attacker, defender]);
 }
 
+// Showdown's status animations (BattleStatusAnims: par, frz, flinch, ...) on one side's Pokémon.
+// Returns how long it lasts in ms (0 when Showdown has no animation of that name).
+export function playShowdownStatus(statusId, side) {
+  const entry = window.BattleStatusAnims?.[statusId];
+  if (!entry?.anim) return 0;
+  const scene = createScene();
+  scene.sprites = {};
+  const sprite = getSprite(side, scene);
+  try { entry.anim(scene, [sprite]); }
+  catch (error) { console.warn(`Showdown status animation failed for ${statusId}:`, error); }
+  sprite.returnHome();
+  return totalDuration(scene, [sprite]);
+}
+
 export function playShowdownPrepare(moveId, userSide, targetSide) {
   const entry = window.BattleMoveAnims?.[moveId];
   if (!entry?.prepareAnim) return false;

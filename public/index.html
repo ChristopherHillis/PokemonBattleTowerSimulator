@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#111a24">
   <title>Battle Tower — Hoenn '03</title>
-  <link rel="stylesheet" href="/styles.css?v=0.6.15">
+  <link rel="stylesheet" href="/styles.css?v=0.6.18">
 </head>
 
 <body>
@@ -216,17 +216,16 @@
     <section id="battle-screen" hidden>
       <div class="battle-heading">
         <div>
-          <div class="eyebrow"><span>02</span> BATTLE IN PROGRESS</div>
           <h1>Battle <em>Tower</em></h1>
         </div>
-        <div class="battle-score"><span>FLOOR NUMBER</span><b id="floor-number">01</b></div>
+        <div class="battle-score"><span>FLOOR</span><b id="floor-number">1</b></div>
         <button id="back-to-team" class="text-button" type="button">← TEAM BUILDER</button>
       </div>
 
       <div class="battle-layout">
         <section class="arena-panel panel">
           <div class="arena-top">
-            <div><span class="section-index">B / 01</span>
+            <div>
               <h2 id="opponent-name">TOWER TRAINER</h2>
             </div>
             <div id="field-status" class="field-status" aria-live="polite"></div>
@@ -305,10 +304,9 @@
 
         <aside class="log-panel panel">
           <div class="panel-topline">
-            <div><span class="section-index">B / 02</span>
+            <div>
               <h2>BATTLE LOG</h2>
             </div>
-            <span class="log-live"><i></i> LIVE</span>
           </div>
           <div id="battle-log" class="battle-log" aria-live="off"></div>
           <div class="log-footer"><span id="log-level">LEVEL 100</span> <span>&middot;</span> SINGLES</div>
@@ -372,7 +370,7 @@
   <script>window.$ = { easing: {}, fx: { off: false } }; window.Config = { routes: { client: window.location.host } };</script>
   <script src="/vendor/showdown/battle-animations.js"></script>
   <script src="/vendor/showdown/battle-animations-moves.js"></script>
-  <script type="module" src="/app.js?v=0.6.17"></script>
+  <script type="module" src="/app.js?v=0.6.19"></script>
 </body>
 
 </html>

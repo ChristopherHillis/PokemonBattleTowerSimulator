@@ -66,12 +66,29 @@ const AI_CHOICE_PATTERN = /^(move [1-4]|switch [1-6]|default)$/;
 const generations = new Map(GENERATIONS.map(gen => [gen, createGeneration(gen, { root })]));
 const generationFor = value => generations.get(generationOrDefault(value));
 const battles = new Map();
-const trainerNames = [
-  'Ace Trainer Maya', 'Cooltrainer Reid', 'Veteran Lena', 'Ranger Cole',
-  'Poké Maniac Grant', 'Dragon Tamer Iris', 'Expert Nolan', 'Ruin Maniac Tess',
-  'Hex Maniac Violet', 'Gentleman Arthur', 'Collector Jun', 'Battle Girl Kira',
-  'Psychic Rowan', 'Black Belt Dax', 'Kindler Ember', 'Camper Finn',
+// Opponent names: a random trainer class (prefix) and a random given name (suffix), e.g. "Ranger Kira".
+const TRAINER_CLASSES = [
+  'Ace Trainer', 'Cooltrainer', 'Veteran', 'Ranger', 'Poké Maniac', 'Dragon Tamer', 'Expert',
+  'Ruin Maniac', 'Hex Maniac', 'Gentleman', 'Lady', 'Collector', 'Battle Girl', 'Black Belt',
+  'Psychic', 'Kindler', 'Camper', 'Picnicker', 'Hiker', 'Swimmer', 'Fisherman', 'Bird Keeper',
+  'Bug Catcher', 'Beauty', 'Aroma Lady', 'Sailor', 'Guitarist', 'Ninja Boy', 'Parasol Lady',
+  'Triathlete', 'Rich Boy', 'Socialite', 'Scientist', 'Pokéfan', 'Breeder', 'Juggler',
+  'Tuber', 'Artist', 'Idol', 'Worker', 'Biker', 'Cyclist', 'Skier', 'Rocker', 'Clown',
+  'Sage', 'Medium', 'Channeler', 'Pilot', 'Waiter', 'Waitress', 'Cowgirl', 'Jogger',
+  'School Kid', 'Gambler', 'Tamer', 'Dancer', 'Kimono Girl', 'Elder', 'Veteran Tamer',
 ];
+const TRAINER_GIVEN_NAMES = [
+  'Maya', 'Reid', 'Lena', 'Cole', 'Grant', 'Iris', 'Nolan', 'Tess', 'Violet', 'Arthur', 'Jun',
+  'Kira', 'Rowan', 'Dax', 'Ember', 'Finn', 'Aiden', 'Bree', 'Cyrus', 'Dana', 'Eli', 'Faye',
+  'Gale', 'Hana', 'Ivan', 'Jade', 'Kai', 'Luna', 'Milo', 'Nina', 'Owen', 'Pia', 'Quinn',
+  'Rhea', 'Seth', 'Tara', 'Uma', 'Vince', 'Wren', 'Xavi', 'Yuki', 'Zane', 'Ash', 'Bea',
+  'Cal', 'Dora', 'Emil', 'Flint', 'Gwen', 'Hugo', 'Ines', 'Joel', 'Kenji', 'Lyra', 'Marco',
+  'Noor', 'Opal', 'Pierce', 'Rin', 'Sora', 'Theo', 'Vera', 'Wade', 'Yara', 'Zoe', 'Akira',
+  'Bianca', 'Dmitri', 'Elena', 'Felix', 'Greta', 'Hiro', 'Ingrid', 'Jasper', 'Kofi', 'Leila',
+  'Mateo', 'Nadia', 'Oscar', 'Priya', 'Ravi', 'Sana', 'Tomas', 'Valen', 'Willa', 'Yusuf',
+];
+const pickRandom = list => list[Math.floor(Math.random() * list.length)];
+const randomTrainerName = () => `${pickRandom(TRAINER_CLASSES)} ${pickRandom(TRAINER_GIVEN_NAMES)}`;
 const MAX_BODY_BYTES = 100_000;
 
 function sendJson(response, status, body) {
@@ -507,7 +524,7 @@ async function handleApi(request, response, url) {
 
     const id = randomUUID();
     const opponentTeam = prepareBattleTeam(createOpponentTeam(facility));
-    const trainerName = trainerNames[Math.floor(Math.random() * trainerNames.length)];
+    const trainerName = randomTrainerName();
     const battle = new Battle({
       formatid: formatId,
       p1: { name: 'You', team: prepareBattleTeam(playerTeam) },
