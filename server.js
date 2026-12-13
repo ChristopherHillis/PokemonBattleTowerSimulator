@@ -261,6 +261,22 @@ function getFieldState(battle) {
   };
 }
 
+// Showdown reorders side.pokemon on every switch (the active Pokémon moves to the front), so a
+// position changes meaning from turn to turn. The page always talks in team slots that never change
+// (the order the team was sent in), and the server converts a slot to the current position itself.
+function stampTeamSlots(battle) {
+  for (const side of [battle.p1, battle.p2]) side.pokemon.forEach((pokemon, index) => { pokemon.towerSlot = index; });
+}
+const teamSlot = pokemon => (Number.isInteger(pokemon.towerSlot) ? pokemon.towerSlot : pokemon.position);
+
+// A player's "switch N" (N = team slot + 1) as Showdown's "switch <current position>", or null.
+function switchChoiceForShowdown(side, choice) {
+  const match = /^switch ([1-6])$/.exec(choice);
+  if (!match) return choice;
+  const position = side.pokemon.findIndex(pokemon => teamSlot(pokemon) === Number(match[1]) - 1);
+  return position < 0 ? null : `switch ${position + 1}`;
+}
+
 function availableActions(side) {
   const request = side.activeRequest;
   if (!request || request.wait) return { kind: 'waiting' };
@@ -270,11 +286,15 @@ function availableActions(side) {
       options: request.side.pokemon
         .map((pokemon, index) => ({ pokemon, index }))
         .filter(({ pokemon, index }) => !pokemon.active && !pokemon.condition.includes('fnt'))
-        .map(({ pokemon, index }) => ({ index: index + 1, name: pokemon.ident.split(': ').pop(), num: side.pokemon[index].species.num })),
+        .map(({ pokemon, index }) => ({ index: teamSlot(side.pokemon[index]) + 1, name: pokemon.ident.split(': ').pop(), num: side.pokemon[index].species.num })),
     };
   }
+  // Shadow Tag, Arena Trap, Magnet Pull, Mean Look, binding moves...: Showdown's request says so,
+  // and then no switch is legal (the page must not offer one).
+  const trapped = Boolean(request.active?.[0]?.trapped);
   return {
     kind: 'move',
+    trapped,
     moves: request.active?.[0]?.moves?.map((move, index) => ({
       index: index + 1,
       name: move.move,
@@ -283,10 +303,10 @@ function availableActions(side) {
       pp: move.pp,
       ...(move.id === 'hiddenpower' ? hiddenPowerMoveInfo(side.pokemon.find(pokemon => pokemon.isActive)) : {}),
     })) || [],
-    switches: side.pokemon
+    switches: trapped ? [] : side.pokemon
       .map((pokemon, index) => ({ pokemon, index }))
       .filter(({ pokemon }) => !pokemon.isActive && !pokemon.fainted)
-      .map(({ pokemon, index }) => ({ index: index + 1, name: pokemon.name, num: pokemon.species.num, hp: pokemon.hp, maxhp: pokemon.maxhp })),
+      .map(({ pokemon }) => ({ index: teamSlot(pokemon) + 1, name: pokemon.name, num: pokemon.species.num, hp: pokemon.hp, maxhp: pokemon.maxhp })),
   };
 }
 
@@ -323,17 +343,17 @@ function battleState(entry) {
     ai: clientAiRequest(entry),
     player: {
       name: battle.p1.name,
-      team: battle.p1.pokemon.map((pokemon, index) => pokemonSummary(pokemon, {
+      team: battle.p1.pokemon.map(pokemon => pokemonSummary(pokemon, {
         revealMoves: true,
-        slot: index,
+        slot: teamSlot(pokemon),
       })),
       actions: availableActions(battle.p1),
     },
     opponent: {
       name: battle.p2.name,
-      team: battle.p2.pokemon.map((pokemon, index) => pokemonSummary(pokemon, {
+      team: battle.p2.pokemon.map(pokemon => pokemonSummary(pokemon, {
         revealMoves: 'used',
-        slot: index,
+        slot: teamSlot(pokemon),
         hidden: !entry.revealedOpponentPokemon.has(pokemon),
       })),
     },
@@ -530,6 +550,7 @@ async function handleApi(request, response, url) {
       p1: { name: 'You', team: prepareBattleTeam(playerTeam) },
       p2: { name: trainerName, team: opponentTeam },
     });
+    stampTeamSlots(battle);
     const entry = {
       id,
       battle,
@@ -569,16 +590,22 @@ async function handleApi(request, response, url) {
         sendJson(response, 400, { error: 'Choose one of the available moves or Pokémon.' });
         return;
       }
-      if (!playerCanChoose) {
-        sendJson(response, 409, { error: 'Wait for the opponent to finish its turn.' });
-        return;
-      }
-      const accepted = entry.battle.choose('p1', choice);
-      if (!accepted) {
-        const reason = entry.battle.p1.choice.error || 'That action is not available.';
-        entry.battle.p1.clearChoice();
-        sendJson(response, 400, { error: reason });
-        return;
+      // The player's choice for this turn is already in and the battle is waiting on the trainer
+      // (e.g. the page lost track after an error, or sent the same click twice): ignore the extra
+      // choice and carry on, so the page catches up instead of being refused on every click.
+      if (playerCanChoose) {
+        const showdownChoice = switchChoiceForShowdown(entry.battle.p1, choice);
+        if (!showdownChoice) {
+          sendJson(response, 400, { error: 'That Pokémon is not on your team.' });
+          return;
+        }
+        const accepted = entry.battle.choose('p1', showdownChoice);
+        if (!accepted) {
+          const reason = entry.battle.p1.choice.error || 'That action is not available.';
+          entry.battle.p1.clearChoice();
+          sendJson(response, 400, { error: reason });
+          return;
+        }
       }
     }
     settleOpponentChoices(entry, answer);

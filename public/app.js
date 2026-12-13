@@ -2872,7 +2872,10 @@ function renderParty(team, target, isOpponent = false) {
     dot.dataset.slot = String(pokemon.slot);
     const isActive = Boolean(pokemon.active);
     const forcedSwitch = state.battle?.player.actions.kind === 'switch';
-    const canSwitch = !isOpponent && !isActive && !pokemon.fainted && !state.battle?.ended;
+    // Only what the server says is legal right now: a benched, healthy Pokémon is still not switchable
+    // while the active one is trapped, or while the battle waits on the trainer.
+    const canSwitch = !isOpponent && !isActive && !pokemon.fainted && !state.battle?.ended &&
+      legalSwitchSlots(state.battle?.player.actions).has(pokemon.slot);
     dot.className = `party-dot${pokemon.fainted ? ' fainted' : ''}${pokemon.status ? ` party-status-${pokemon.status}` : ''}${isActive ? ' party-active' : ''}${canSwitch ? ' party-switchable' : ''}`;
     if (!isOpponent) {
       dot.type = 'button';
@@ -3840,6 +3843,12 @@ async function appendBattleLogEvents(lines, battle, transitions, previousBattle,
   state.hpByActive = hpByActive;
 }
 
+// The team slots the player may switch to now, from the server's own list of legal choices.
+function legalSwitchSlots(actions) {
+  const options = actions?.kind === 'switch' ? actions.options : actions?.kind === 'move' ? actions.switches : [];
+  return new Set((options || []).map(option => option.index - 1));
+}
+
 function renderActions(battle) {
   const container = $('#action-buttons');
   const heading = $('#action-heading');
@@ -3851,7 +3860,8 @@ function renderActions(battle) {
   }
   heading.hidden = false;
   const forcedSwitch = actions.kind === 'switch';
-  $('#action-heading span:last-child').textContent = forcedSwitch ? 'CHOOSE A POKÉMON' : 'CHOOSE AN ACTION';
+  $('#action-heading span:last-child').textContent = forcedSwitch ? 'CHOOSE A POKÉMON'
+    : actions.trapped ? 'CHOOSE A MOVE · TRAPPED, CAN\'T SWITCH' : 'CHOOSE AN ACTION';
   if (actions.kind === 'move') {
     actions.moves.forEach((move, index) => {
       const baseData = state.movesById.get(move.id);
@@ -4062,7 +4072,15 @@ async function renderBattle(battle, initial = false) {
     $('#builder-screen').hidden = true;
     startBattleMusic();
   }
-  await appendBattleLog(battle.log, battle, transitions, initial ? null : previous, initial);
+  // If the playback fails part-way, the server's state still becomes the page's state (team, actions,
+  // party buttons), so the page never acts on the team as it was before this turn.
+  let playbackError = null;
+  try {
+    await appendBattleLog(battle.log, battle, transitions, initial ? null : previous, initial);
+  } catch (error) {
+    playbackError = error;
+    console.error('Battle playback failed; showing the latest state instead.', error);
+  }
   state.battle = battle;
   renderFieldState(battle.field);
   $('#opponent-name').textContent = battle.opponent.name.toUpperCase();
@@ -4074,6 +4092,7 @@ async function renderBattle(battle, initial = false) {
   renderParty(battle.opponent.team, $('#opponent-party-list'), true);
   renderActions(battle);
   if (battle.ended) finishBattle(battle);
+  if (playbackError) showToast('Some of that turn could not be animated; the battle is up to date.');
 }
 
 function loadRunHistory() {
@@ -4343,10 +4362,12 @@ async function startBattle() {
   }
 }
 
-async function submitChoice(choice) {
+// choice null: send only the trainer's answer (resuming a turn whose choice the server already has).
+async function submitChoice(choice, { resumeAttempt = 0 } = {}) {
   if (!state.battle || state.busy) return;
   state.busy = true;
   let turnResolved = false;
+  let failed = false;
   renderActions(state.battle);
   try {
     // The player's choice goes with the trainer's answer. When the battle then needs only the
@@ -4365,6 +4386,7 @@ async function submitChoice(choice) {
     }
     turnResolved = true;
   } catch (error) {
+    failed = true;
     showToast(error.message);
     renderActions(state.battle);
   } finally {
@@ -4376,6 +4398,12 @@ async function submitChoice(choice) {
       if (turnResolved && !state.battle.ended && state.battle.player.actions?.kind !== 'switch') {
         state.currentLogSide = null;
         $('#battle-turn-message').replaceChildren();
+      }
+      // Still waiting on the trainer after an error (the player's choice is already in): pick the
+      // turn back up instead of leaving the page with nothing it can do.
+      const stillWaiting = !state.battle.ended && state.battle.player.actions?.kind === 'waiting';
+      if (stillWaiting && (failed || !turnResolved || state.battle.ai) && resumeAttempt < 2) {
+        setTimeout(() => submitChoice(null, { resumeAttempt: resumeAttempt + 1 }), 600);
       }
     }
   }
