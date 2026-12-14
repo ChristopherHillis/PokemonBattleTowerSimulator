@@ -235,7 +235,11 @@ async function api(url, options = {}, gen = state.gen) {
     headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
   });
   const result = await response.json();
-  if (!response.ok) throw new Error(result.error || `Request failed (${response.status}).`);
+  if (!response.ok) {
+    const error = new Error(result.error || `Request failed (${response.status}).`);
+    error.body = result;
+    throw error;
+  }
   return result;
 }
 
@@ -3208,9 +3212,9 @@ function updateHudVolatile(prefix, pokemon, volatile, value) {
 // has finished playing, and it is always the final authority.
 // How long the log waits after a move line: at least this long, or the move's own animation plus a beat.
 const MOVE_MIN_WAIT_MS = 720;
-// A Pokémon that flinched, was fully paralyzed or is frozen: its animation plays, then the battle holds
-// so the player sees it happen before the next action (about a second in all).
-const CANT_MOVE_PROCS = new Set(['flinch', 'par', 'frz']);
+// A Pokémon that flinched, was fully paralyzed, is frozen or is asleep: its animation plays, then the
+// battle holds so the player sees it happen before the next action (about a second in all).
+const CANT_MOVE_PROCS = new Set(['flinch', 'par', 'frz', 'slp']);
 const CANT_MOVE_HOLD_MS = 350;
 const CANT_MOVE_MIN_MS = 1000;
 // Showdown's own status animations are faint (a 20%-opacity spark, a 1px shake), so a tinted flash
@@ -3238,6 +3242,16 @@ const CANT_MOVE_FLASHES = {
       { filter: `${SPRITE_SHADOW} grayscale(.5) brightness(1.25) sepia(.4) hue-rotate(160deg) saturate(2.4) drop-shadow(0 0 9px #9fe8ff)`, translate: '2px 0', offset: 0.25 },
       { filter: `${SPRITE_SHADOW} grayscale(.5) brightness(1.25) sepia(.4) hue-rotate(160deg) saturate(2.4) drop-shadow(0 0 9px #9fe8ff)`, translate: '0 0', offset: 0.35 },
       { filter: `${SPRITE_SHADOW} grayscale(.5) brightness(1.25) sepia(.4) hue-rotate(160deg) saturate(2.4) drop-shadow(0 0 9px #9fe8ff)`, translate: '0 0', offset: 0.75 },
+      { filter: SPRITE_SHADOW, translate: '0 0' },
+    ],
+  },
+  slp: {
+    duration: 1000,
+    frames: [
+      { filter: SPRITE_SHADOW, translate: '0 0' },
+      { filter: `${SPRITE_SHADOW} brightness(.7) saturate(.6) drop-shadow(0 0 8px #a9b6ff)`, translate: '0 3px', offset: 0.3 },
+      { filter: `${SPRITE_SHADOW} brightness(.7) saturate(.6) drop-shadow(0 0 8px #a9b6ff)`, translate: '0 0', offset: 0.55 },
+      { filter: `${SPRITE_SHADOW} brightness(.75) saturate(.65) drop-shadow(0 0 6px #a9b6ff)`, translate: '0 3px', offset: 0.8 },
       { filter: SPRITE_SHADOW, translate: '0 0' },
     ],
   },
@@ -4388,6 +4402,11 @@ async function submitChoice(choice, { resumeAttempt = 0 } = {}) {
   } catch (error) {
     failed = true;
     showToast(error.message);
+    // A refused choice comes with the actions as they now stand (e.g. a trap revealed by the refusal).
+    if (error.body?.actions && state.battle) {
+      state.battle.player.actions = error.body.actions;
+      failed = false; // nothing to resume: the battle is waiting for the player's new choice
+    }
     renderActions(state.battle);
   } finally {
     state.busy = false;

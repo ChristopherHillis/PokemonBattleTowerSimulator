@@ -143,6 +143,22 @@ function volatileValue(pokemon, id) {
   return true;
 }
 
+// A stat as the battle uses it (boosts, items, abilities). Some abilities' stat handlers only work
+// during a move (Gen 4 Slow Start reads the move being used), so outside one they can throw. Showdown's
+// runEvent has no try/finally: a throw leaves its event state (and depth counter) wrong, and after a few
+// the battle refuses every event ("Stack overflow"). So the state is saved and put back, and the stat is
+// shown with its boosts but without those modifiers.
+function currentStat(pokemon, stat) {
+  const battle = pokemon.battle;
+  const saved = { event: battle.event, eventDepth: battle.eventDepth, effect: battle.effect, effectState: battle.effectState };
+  try {
+    return pokemon.getStat(stat);
+  } catch {
+    Object.assign(battle, saved);
+    return pokemon.getStat(stat, false, true);
+  }
+}
+
 function pokemonSummary(pokemon, { revealMoves = false, slot = 0, hidden = false } = {}) {
   if (hidden) return { slot, revealed: false };
   const summary = {
@@ -177,7 +193,7 @@ function pokemonSummary(pokemon, { revealMoves = false, slot = 0, hidden = false
       nature,
       stats: Object.fromEntries(STAT_KEYS.map(stat => [
         stat,
-        stat === 'hp' ? pokemon.maxhp : pokemon.getStat(stat),
+        stat === 'hp' ? pokemon.maxhp : currentStat(pokemon, stat),
       ])),
     });
   }
@@ -603,7 +619,9 @@ async function handleApi(request, response, url) {
         if (!accepted) {
           const reason = entry.battle.p1.choice.error || 'That action is not available.';
           entry.battle.p1.clearChoice();
-          sendJson(response, 400, { error: reason });
+          // Refusing can teach the player something (a trap that was hidden until now): send the
+          // actions as they stand, so the page stops offering what was just refused.
+          sendJson(response, 400, { error: reason, actions: availableActions(entry.battle.p1) });
           return;
         }
       }
