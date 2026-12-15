@@ -7,7 +7,7 @@ import {
   hiddenPowerTypeOfMove, levelFor, perfectIvs, spriteSources, statFloatLabel, statName, VOLATILE_EFFECTS, isVolatileActive, volatileChange, volatileChip, batonPassVolatiles,
   VOLATILE_IDS, moveDisplayName, MAX_STAT_EV, MAX_TOTAL_EV, BUILDER_EV_TOTAL, gen3Stat, modifiedSpeed, speedRange,
   GENERATION_INFO, generationOrDefault,
-} from './battle-data.js?v=11';
+} from './battle-data.js?v=13';
 
 const TYPE_COLORS = {
   Normal: '#a9a58f', Fire: '#f08c62', Water: '#6caee9', Electric: '#e5c650',
@@ -74,6 +74,14 @@ const SAMPLE_TEAMS = {
     { species: 'Rotom-Wash', item: 'Leftovers', ability: 'Levitate', nature: 'Modest', moves: ['Hydro Pump', 'Thunderbolt', 'Will-O-Wisp', 'Shadow Ball'], evs: { hp: 252, atk: 0, def: 0, spa: 252, spd: 0, spe: 4 } },
     { species: 'Togekiss', item: 'Leftovers', ability: 'Serene Grace', nature: 'Calm', moves: ['Air Slash', 'Aura Sphere', 'Thunder Wave', 'Roost'], evs: { hp: 252, atk: 0, def: 4, spa: 0, spd: 252, spe: 0 } },
     { species: 'Gyarados', item: 'Life Orb', ability: 'Intimidate', nature: 'Adamant', moves: ['Waterfall', 'Earthquake', 'Dragon Dance', 'Stone Edge'], evs: { hp: 4, atk: 252, def: 0, spa: 0, spd: 0, spe: 252 } },
+  ],
+  5: [
+    { species: 'Tyranitar', item: 'Choice Band', ability: 'Sand Stream', nature: 'Adamant', moves: ['Stone Edge', 'Crunch', 'Pursuit', 'Superpower'], evs: { hp: 4, atk: 252, def: 0, spa: 0, spd: 0, spe: 252 } },
+    { species: 'Excadrill', item: 'Leftovers', ability: 'Sand Rush', nature: 'Jolly', moves: ['Swords Dance', 'Earthquake', 'Rock Slide', 'Rapid Spin'], evs: { hp: 4, atk: 252, def: 0, spa: 0, spd: 0, spe: 252 } },
+    { species: 'Ferrothorn', item: 'Leftovers', ability: 'Iron Barbs', nature: 'Relaxed', moves: ['Stealth Rock', 'Leech Seed', 'Power Whip', 'Gyro Ball'], evs: { hp: 252, atk: 0, def: 88, spa: 0, spd: 168, spe: 0 } },
+    { species: 'Latios', item: 'Choice Specs', ability: 'Levitate', nature: 'Timid', moves: ['Draco Meteor', 'Surf', 'Psyshock', 'Trick'], evs: { hp: 4, atk: 0, def: 0, spa: 252, spd: 0, spe: 252 } },
+    { species: 'Volcarona', item: 'Lum Berry', ability: 'Flame Body', nature: 'Timid', moves: ['Quiver Dance', 'Fiery Dance', 'Bug Buzz', 'Giga Drain'], evs: { hp: 4, atk: 0, def: 0, spa: 252, spd: 0, spe: 252 } },
+    { species: 'Rotom-Wash', item: 'Leftovers', ability: 'Levitate', nature: 'Bold', moves: ['Hydro Pump', 'Volt Switch', 'Will-O-Wisp', 'Pain Split'], evs: { hp: 252, atk: 0, def: 216, spa: 0, spd: 0, spe: 40 } },
   ],
 };
 const sampleTeamFor = gen => SAMPLE_TEAMS[gen].map(set => ({
@@ -1913,21 +1921,24 @@ function renderSide(side, pokemon, prefix) {
   info.hidden = false;
   shadow.hidden = false;
   resetBattleSpriteMotion(sprite);
-  nameElement.textContent = formatName(pokemon);
+  // The player's own disguised Zoroark appears on the field as the Pokémon it copies (name, sprite,
+  // types), as in Showdown; the hover card, party and moves stay its own.
+  const shown = pokemon.illusion ? { ...pokemon, ...pokemon.illusion } : pokemon;
+  nameElement.textContent = formatName(shown);
   hp.textContent = `${hpPercent(pokemon.hp, pokemon.maxhp)}%`;
   status.textContent = pokemon.status ? battleStatusCode(pokemon.status) : '—';
   status.className = `battle-status${pokemon.status ? ` status-${pokemon.status}` : ''}`;
   status.title = pokemon.status ? statusName(pokemon.status) : '';
-  renderBattleTypes(pokemon, prefix);
+  renderBattleTypes(shown, prefix);
   renderBattleEffects(pokemon, $(`#${prefix}-effects`));
   setHoverPokemon(pokemon, prefix);
   setHealthBar(health, pokemon);
   const isPlayer = prefix === 'player';
   sprite.classList.remove('fainting', 'recalling', 'pokemon-entering');
   $(`#${prefix}-shadow`).classList.remove('fainting-shadow');
-  setPokemonSprite(sprite, pokemon, isPlayer);
+  setPokemonSprite(sprite, shown, isPlayer);
   sprite.hidden = Boolean(pokemon.fainted);
-  sprite.alt = pokemon.species;
+  sprite.alt = shown.species;
   renderBattleVolatileVisuals(pokemon, prefix);
   positionBattleHud(prefix);
   positionBattleFieldVisuals(prefix);
@@ -2028,6 +2039,14 @@ function renderFieldState(field = {}) {
   if (field.gravity) {
     const turns = durationLabel(field.gravityTurns);
     badges.push({ label: `Gravity${turns}`, className: 'field-badge field-gravity', title: `Gravity grounds every Pokémon and raises accuracy${turns}.` });
+  }
+  if (field.magicRoom) {
+    const turns = durationLabel(field.magicRoomTurns);
+    badges.push({ label: `Magic Room${turns}`, className: 'field-badge field-magic-room', title: `Held items have no effect${turns}.` });
+  }
+  if (field.wonderRoom) {
+    const turns = durationLabel(field.wonderRoomTurns);
+    badges.push({ label: `Wonder Room${turns}`, className: 'field-badge field-wonder-room', title: `Defense and Sp. Def are swapped${turns}.` });
   }
   const playerHazards = field.hazards?.player || [];
   const opponentHazards = field.hazards?.opponent || [];
@@ -2529,6 +2548,11 @@ function pokemonHoverContent(pokemon, { opponent = false } = {}) {
     }
     item.append(itemRow);
     content.append(stats, item);
+    if (pokemon.illusion) {
+      const disguise = hoverSection('ILLUSION');
+      disguise.append(makeEl('div', 'hc-row', `Appears as ${pokemon.illusion.name || pokemon.illusion.species} until it takes a hit`));
+      content.append(disguise);
+    }
   }
   const abilities = pokemonAbilitySection(pokemon, opponent);
   if (abilities) content.append(abilities);
@@ -2541,6 +2565,8 @@ function pokemonHoverContent(pokemon, { opponent = false } = {}) {
     if (!opponent) row.append(makeEl('span', 'hc-pp', `${move.pp}/${move.maxpp} PP`));
     moves.append(row);
   }
+  // Showdown's hint: one Pokémon cannot know more than four moves.
+  if (opponent && list.length > 4) moves.append(makeEl('div', 'hc-empty', '(More than 4 moves is usually a sign of Illusion Zoroark/Zorua.)'));
   content.append(moves);
   if (opponent) {
     const baseStats = opponentBaseStatsSection(pokemon);
@@ -2961,7 +2987,8 @@ function getBattleLine(raw, hpChangePercent = null) {
       return event(`${sideActor(parts[2])} used ${parts[3]}!`, '');
     case 'switch':
     case 'replace':
-      return event(`${actor(parts[2])} was sent out!`);
+      return null; // Illusion breaking: Showdown only shows the "-end Illusion" line below
+
     case 'drag':
       return event(`${actor(parts[2])} was dragged out!`);
     case '-damage': {
@@ -3049,6 +3076,7 @@ function getBattleLine(raw, hpChangePercent = null) {
     }
     case '-end': {
       if (parts.includes('[silent]')) return null;
+      if (effectId(parts[3]) === 'illusion') return event(`${actor(parts[2])}'s illusion wore off!`);
       const end = volatileText('end');
       return event(end ? end(actor(parts[2]), parts, ofActor) : `${actor(parts[2])}: ${effectName(parts[3])} ended!`);
     }
@@ -3154,6 +3182,7 @@ function updateActiveHp(prefix, hp, maxhp) {
 
 async function playPokemonCry(pokemon, sidePrefix = null) {
   if (state.sfxVolume <= 0) return;
+  if (pokemon?.illusion) pokemon = { ...pokemon, ...pokemon.illusion }; // a disguised Zoroark cries as its disguise
   const number = Number(pokemon?.num);
   if (!Number.isInteger(number) || number <= 0) return;
   const expectedSpecies = toId(pokemon.species);
@@ -3285,7 +3314,7 @@ const STAGE_COMMANDS = new Set([
 
 function emptyBattleField() {
   return {
-    weather: '', weatherTurns: null, weatherSuppressors: { player: null, opponent: null }, trickRoom: false, trickRoomTurns: null, gravity: false, gravityTurns: null,
+    weather: '', weatherTurns: null, weatherSuppressors: { player: null, opponent: null }, trickRoom: false, trickRoomTurns: null, gravity: false, gravityTurns: null, magicRoom: false, magicRoomTurns: null, wonderRoom: false, wonderRoomTurns: null,
     hazards: { player: [], opponent: [] }, screens: { player: [], opponent: [] },
   };
 }
@@ -3429,6 +3458,12 @@ function applyFieldLine(command, parts, field) {
       field.gravityTurns = null;
       return true;
     }
+    if (effect === 'magicroom' || effect === 'wonderroom') {
+      const key = effect === 'magicroom' ? 'magicRoom' : 'wonderRoom';
+      field[key] = command === '-fieldstart';
+      field[`${key}Turns`] = null;
+      return true;
+    }
     if (effect !== 'trickroom') return false;
     field.trickRoom = command === '-fieldstart';
     field.trickRoomTurns = null;
@@ -3490,6 +3525,8 @@ function abilityFromProtocol(command, parts) {
     const externallyChanged = parts.slice(4).some(part => /^\[from\]\s*(?:move|ability):/i.test(part));
     return { name, nativeReveal: !externallyChanged };
   }
+  // Illusion breaking shows the ability.
+  if (command === '-end' && effectId(parts[3]) === 'illusion') return { name: 'Illusion', nativeReveal: true };
   if (command === '-activate') {
     const source = parts.find(part => /^\[from\]\s*ability:/i.test(part));
     const name = source?.replace(/^\[from\]\s*ability:\s*/i, '').trim();
@@ -3712,14 +3749,16 @@ async function appendBattleLogEvents(lines, battle, transitions, previousBattle,
       if (currentHp && previous) {
         const maxhp = currentHp.maxhp || previous.maxhp;
         const hpDelta = currentHp.hp - previous.hp;
-        const change = command === '-damage' ? -hpDelta : hpDelta;
-        if (maxhp > 0 && change !== 0) {
+        // Damage or healing comes from the line itself (-damage: poison, burn, weather, Leech Seed,
+        // recoil and attacks alike; -heal), and for -sethp (Pain Split) from which way the HP moved.
+        const isHealing = command === '-heal' || (command === '-sethp' && hpDelta > 0);
+        if (maxhp > 0 && hpDelta !== 0) {
           // The change between the percentages shown, so 100% -> 1% (Focus Sash) reads -99%.
           hpChangePercent = Math.max(1, Math.abs(hpPercent(previous.hp, maxhp) - hpPercent(currentHp.hp, maxhp)));
           const side = activeSlot.startsWith('p1') ? 'player' : 'opponent';
           const stack = stackBySide.get(side) || 0;
           stackBySide.set(side, stack + 1);
-          showFloatingHpChange(side, hpChangePercent, change > 0, stack);
+          showFloatingHpChange(side, hpChangePercent, isHealing, stack);
         }
         updateActiveHp(activeSlot.startsWith('p1') ? 'player' : 'opponent', currentHp.hp, maxhp);
         hpByActive.set(activeSlot, { hp: currentHp.hp, maxhp });
@@ -3792,15 +3831,19 @@ async function appendBattleLogEvents(lines, battle, transitions, previousBattle,
 
     if ((command === 'switch' || command === 'drag' || command === 'replace') && sidePrefix) {
       const transition = transitionBySide.get(sidePrefix);
-      if (!initial && transition?.changed && !transition.fainted) {
+      // Illusion breaking swaps the Pokémon on the spot (no recall), as in Showdown.
+      if (!initial && command !== 'replace' && transition?.changed && !transition.fainted) {
         await playBattleExit(sidePrefix, false);
       }
 
       const side = sidePrefix === 'player' ? battle.player : battle.opponent;
       const switchSpecies = toId((parts[3] || '').split(',')[0]);
       const switchIdent = toId(ident.replace(/^p[12][a-z]?:\s*/i, ''));
+      // Gen 5 Illusion: a disguised Zoroark enters under the copied Pokémon's name and species.
+      const disguised = side.team.find(mon => mon.illusion && toId(mon.illusion.species) === switchSpecies &&
+        toId(mon.illusion.name) === switchIdent);
       const speciesMatches = side.team.filter(mon => toId(mon.species) === switchSpecies);
-      const entrant = speciesMatches.find(mon => toId(mon.name) === switchIdent) ||
+      const entrant = disguised || speciesMatches.find(mon => toId(mon.name) === switchIdent) ||
         (speciesMatches.length === 1 ? speciesMatches[0] : null) ||
         side.team.find(mon => toId(mon.name) === switchIdent) ||
         speciesMatches[0] ||
@@ -4151,7 +4194,8 @@ function applyFacilityLabels(facility) {
   $('#rule-generation').textContent = `GEN ${generation.roman}`;
   document.title = `Battle Tower — ${generation.region} '${generation.year}`;
   $('#start-battle .button-label').textContent = info.startLabel;
-  for (const selector of ['#rule-level', '#team-rule-level', '#log-level']) $(selector).textContent = `LEVEL ${info.level}`;
+  for (const selector of ['#team-rule-level', '#log-level']) $(selector).textContent = `LEVEL ${info.level}`;
+  $('#rule-level-number').textContent = String(info.level);
   $('#team-rule-facility').textContent = info.label.toUpperCase();
   $('#battle-screen .battle-heading h1 em').textContent = info.label;
 }

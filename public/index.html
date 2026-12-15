@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#111a24">
   <title>Battle Tower — Hoenn '03</title>
-  <link rel="stylesheet" href="/styles.css?v=0.6.18">
+  <link rel="stylesheet" href="/styles.css?v=0.6.23">
 </head>
 
 <body>
@@ -19,13 +19,15 @@
       </a>
       <div class="generation-switch" role="group" aria-label="Generation">
         <button class="generation-button selected" data-generation="3" type="button" aria-pressed="true"
-          aria-label="Generation 3 Battle Tower">GEN 3</button>
+          aria-label="Generation 3 Battle Tower"><span class="gen-word">GEN</span>3</button>
         <button class="generation-button" data-generation="4" type="button" aria-pressed="false"
-          aria-label="Generation 4 Battle Tower">GEN 4</button>
+          aria-label="Generation 4 Battle Tower"><span class="gen-word">GEN</span>4</button>
+        <button class="generation-button" data-generation="5" type="button" aria-pressed="false"
+          aria-label="Generation 5 Battle Tower"><span class="gen-word">GEN</span>5</button>
       </div>
     </div>
     <div class="topbar-right">
-      <span class="rules-pill"><span id="rule-generation">GEN III</span> <i></i> <span id="rule-level">LEVEL 100</span> <i></i> SINGLES 6V6</span>
+      <span class="rules-pill"><span id="rule-generation" class="rule-generation">GEN III</span><i aria-hidden="true"></i><span><span class="rule-long">LEVEL</span><span class="rule-short">LV</span> <span id="rule-level-number">100</span></span><i aria-hidden="true"></i><span><span class="rule-long">SINGLES </span>6V6</span></span>
       <button id="settings-button" class="settings-button" type="button" aria-haspopup="dialog"
         aria-controls="settings-dialog">SETTINGS</button>
     </div>
@@ -370,7 +372,7 @@
   <script>window.$ = { easing: {}, fx: { off: false } }; window.Config = { routes: { client: window.location.host } };</script>
   <script src="/vendor/showdown/battle-animations.js"></script>
   <script src="/vendor/showdown/battle-animations-moves.js"></script>
-  <script type="module" src="/app.js?v=0.6.23"></script>
+  <script type="module" src="/app.js?v=0.6.28"></script>
 </body>
 
 </html>

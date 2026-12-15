@@ -94,7 +94,8 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 /* Generation switch beside the brand: each generation is its own tower (Gen 3 by default). */
 .brand-group { display: flex; align-items: center; gap: 18px; }
 .generation-switch { display: flex; gap: 6px; }
-.generation-button { padding: 7px 10px; border: 1px solid rgba(134,154,165,.22); background: #192630; color: #aab5b0; font: 9px var(--mono); letter-spacing: .09em; cursor: pointer; }
+.generation-button { box-sizing: border-box; height: 28px; display: inline-flex; align-items: center; white-space: nowrap; line-height: 1; padding: 0 10px; border: 1px solid rgba(134,154,165,.22); background: #192630; color: #aab5b0; font: 9px var(--mono); letter-spacing: .09em; cursor: pointer; }
+.generation-button .gen-word { margin-right: .6em; } /* the space in "GEN 3" (a flex item drops its own trailing space) */
 .generation-button:hover { border-color: rgba(196,238,118,.55); }
 .generation-button.selected { border-color: rgba(196,238,118,.55); background: rgba(196,238,118,.1); color: var(--acid); box-shadow: inset 0 0 0 1px rgba(196,238,118,.12); }
 .generation-button:focus-visible { outline: 1px solid var(--acid); outline-offset: 2px; }
@@ -103,11 +104,14 @@ body.battle-view-active .generation-switch { opacity: .45; pointer-events: none;
 .version-mark, .rules-pill { font: 10px var(--mono); letter-spacing: .09em; }
 .topbar-divider { color: #4a5a64; }
 .topbar-right { display: flex; align-items: center; gap: 19px; }
-.rules-pill { color: var(--acid); border: 1px solid rgba(196, 238, 118, .3); padding: 8px 10px; }
-.rules-pill i { display: inline-block; height: 9px; margin: 0 7px -1px; border-left: 1px solid rgba(196, 238, 118, .28); }
+/* Rules label: one line, same 28px box as the generation and settings buttons so all three line up. */
+.rules-pill { box-sizing: border-box; height: 28px; display: inline-flex; align-items: center; white-space: nowrap; line-height: 1; color: var(--acid); border: 1px solid rgba(196, 238, 118, .3); padding: 0 10px; }
+.rules-pill i { flex: none; width: 0; height: 10px; margin: 0 8px; border-left: 1px solid rgba(196, 238, 118, .28); }
+.rule-short { display: none; }
 .version-mark { color: #788793; }
 .version-mark b { color: #c3cbca; font-weight: 400; }
 .settings-button { padding: 8px 10px; border: 1px solid rgba(134,154,165,.28); background: transparent; color: #bdc9c7; font: 8px var(--mono); letter-spacing: .08em; cursor: pointer; }
+.topbar .settings-button { box-sizing: border-box; height: 28px; display: inline-flex; align-items: center; white-space: nowrap; line-height: 1; padding: 0 10px; }
 .settings-button:hover { border-color: var(--acid-dim); color: var(--acid); }
 .settings-dialog { width: min(440px, calc(100vw - 32px)); padding: 22px; border: 1px solid rgba(169,193,180,.28); background: #18232d; color: var(--ink); box-shadow: 0 20px 70px rgba(0,0,0,.55); }
 .settings-dialog::backdrop { background: rgba(5,10,14,.72); backdrop-filter: blur(3px); }
@@ -447,6 +451,8 @@ h1 em { color: var(--acid); font-weight: 500; font-style: normal; }
 .field-screen-tailwind { border-color: rgba(157,169,230,.55); color: #c0caff; }
 .field-screen-luckychant { border-color: rgba(131,189,114,.55); color: #b5ef98; }
 .field-gravity { border-color: rgba(181,120,195,.6); color: #e3a2f5; }
+.field-magic-room { border-color: rgba(235,130,190,.6); color: #ffb8de; }
+.field-wonder-room { border-color: rgba(120,170,235,.6); color: #b8d6ff; }
 .turn-badge { color: #87949b; font: 9px var(--mono); letter-spacing: .1em; }
 .turn-badge b { margin-left: 5px; color: var(--acid); font-size: 11px; font-weight: 400; }
 .arena { min-height: 350px; overflow: hidden; position: relative; display: grid; grid-template-rows: 1fr 1fr; background-color: #1a2932; background-image: var(--arena-background, linear-gradient(180deg, #1d2c34 0%, #233a3c 48%, #253b3c 49%, #1a2932 100%)); background-position: center; background-size: cover; }
@@ -743,8 +749,14 @@ body.hover-cards-suppressed .battle-mon-info:hover ~ .battle-stat-tooltip { disp
   .brand-name { font-size: 12px; }
   .brand-group { gap: 10px; }
   .brand-mark { display: none; }
-  .generation-button { padding: 6px 7px; font-size: 8px; }
-  .rules-pill { padding: 7px; font-size: 8px; }
+  .generation-button { height: 26px; padding: 0 7px; font-size: 8px; }
+  /* Mobile: the generation buttons already show the generation, so the label drops it and shortens to "LV 100 | 6V6". */
+  .rules-pill { height: 26px; padding: 0 7px; font-size: 8px; }
+  .rules-pill .rule-generation, .rules-pill .rule-generation + i, .rules-pill .rule-long { display: none; }
+  .rules-pill .rule-short { display: inline; }
+  .rules-pill i { margin: 0 6px; }
+  .topbar-right { gap: 8px; }
+  .topbar .settings-button { height: 26px; padding: 0 7px; }
   main { padding: 25px 12px 30px; }
   .page-heading { margin-bottom: 19px; }
   h1 { font-size: 33px; }
@@ -891,4 +903,24 @@ body.battle-view-active #action-heading span:last-child { display: none; }
 
 @media (max-width: 790px) {
   .party-strip { grid-template-columns: 1fr; }
+}
+
+/* Narrow phones (about 360px): tighten the top bar so the brand, generation buttons, rules label and Settings all fit on one line. */
+@media (max-width: 400px) {
+  .topbar { padding: 0 10px; }
+  .brand-name { letter-spacing: .07em; }
+  .brand-group { gap: 7px; }
+  .generation-switch { gap: 4px; }
+  .generation-button { padding: 0 5px; }
+  .topbar-right { gap: 5px; }
+  .rules-pill { padding: 0 5px; }
+  .rules-pill i { margin: 0 4px; }
+  .topbar .settings-button { padding: 0 5px; }
+}
+
+/* Narrow phones: three generation buttons, so they show just the number ("3 / 4 / 5"); their
+   accessible names still say "Generation N Battle Tower". */
+@media (max-width: 430px) {
+  .generation-button .gen-word { display: none; }
+  .generation-button { min-width: 24px; justify-content: center; }
 }

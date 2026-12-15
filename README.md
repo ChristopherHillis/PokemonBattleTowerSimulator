@@ -1,10 +1,10 @@
-# Battle Tower (Gen 3 & Gen 4)
+# Battle Tower (Gen 3, Gen 4 & Gen 5)
 
 A browser-based singles Battle Tower simulator powered by Pokémon Showdown's battle engine.
 
 ## Generations
 
-The **GEN 3** / **GEN 4** buttons beside the Battle Tower title switch between two separate towers. Generation 3 is the default; the page remembers the last one chosen. Each generation has its own Pokédex, rules, team builder, four team slots, saved runs and local leaderboard for every facility (Singles, Little Cup, Randoms, Metronome), and the switch is only available from the team builder, never during a battle. Generation 3 keeps its original browser save keys; Generation 4 saves under `tower-g4-...`.
+The **GEN 3** / **GEN 4** / **GEN 5** buttons beside the Battle Tower title switch between three separate towers (on narrow phones they show just the number). Generation 3 is the default; the page remembers the last one chosen. Each generation has its own Pokédex, rules, team builder, four team slots, saved runs and local leaderboard for every facility (Singles, Little Cup, Randoms, Metronome), and the switch is only available from the team builder, never during a battle. Generation 3 keeps its original browser save keys; Generation 4 saves under `tower-g4-...` and Generation 5 under `tower-g5-...`.
 
 Generation 4 follows the same flow and formats as Generation 3, with its own data and mechanics from Showdown's `[Gen 4] Custom Game` format:
 
@@ -14,7 +14,14 @@ Generation 4 follows the same flow and formats as Generation 3, with its own dat
 - Battles show Generation 4 field effects: Stealth Rock, Toxic Spikes, Trick Room, Gravity, Tailwind and Lucky Chant, plus effects such as Magnet Rise, Aqua Ring, Embargo, Heal Block, Gastro Acid, Power Trick, Slow Start and Roost.
 - Generation 4 Pokémon use local Gen 5 animated front, back and shiny sprites in `public/sprites/gen5/` and cries in `public/audio/cries/`.
 
-The rules below are written for Generation 3 and apply the same way to Generation 4 with its own data.
+Generation 5 follows the same flow with Showdown's `[Gen 5] Custom Game` mechanics (Team Preview is turned off, so the team's first Pokémon leads, as in the other towers):
+
+- All 649 Pokémon, Hidden Abilities (legal combinations checked by Showdown's validator), Generation 5 items (Eviolite, Rocky Helmet, Air Balloon, the Gems, Red Card, Eject Button...) and moves. Battle-only formes (Darmanitan-Zen, Meloetta-Pirouette) and Genesect's Drive formes are left out of the builder: a Genesect holding a Drive battles as that Drive's forme, as Arceus does with a Plate. Deerling's seasons are cosmetic and left out. Mental Herb is offered again, as from Generation 5 it also cures Taunt, Encore, Torment, Disable and Heal Block.
+- Opponents use the Generation 5 Smogon sets in `DBs/gen5-tiers/` (Ubers, OU, UU, RU, NU, PU, ZU, LC, Doubles OU), then Showdown's Generation 5 random-battle sets, then a generated set.
+- Battles add Magic Room and Wonder Room badges, Telekinesis and Smack Down chips, and Illusion, shown the way Showdown's client shows it: a disguised Zoroark appears as the last unfainted Pokémon of its party (name, types, sprite, cry) with its own HP, on either side; it stays disguised while benched; a damaging hit breaks it ("…'s illusion wore off!", swapped on the spot, ability shown as Illusion) while status moves, residual damage and hits on a Substitute do not. On the opponent's side the page gets one entry per name and species (the one seen last), moves seen under a name are listed together (with Showdown's "more than 4 moves" hint), and a Zoroark that faints without its Illusion breaking stays shown as the copied Pokémon until the real one appears. Weather from abilities lasts until replaced, so its badge shows no turn count.
+- Unova Pokémon and Gen 5 formes use the same local animated sprites and cries.
+
+The rules below are written for Generation 3 and apply the same way to Generations 4 and 5 with their own data.
 
 ## Run locally
 

@@ -32,9 +32,13 @@ function moveDataFor(pokemon, moveId) {
   };
 }
 
+// Some moves' power is only set up while the move is really used (Gen 5 Beat Up reads the allies the
+// move prepares), so estimating it outside a move can throw: such a move is estimated at 0. Showdown's
+// event state is saved and put back, as a throw inside an event would leave it wrong.
 function estimateDamage(battle, source, target, moveId) {
   const savedSeed = battle.prng.getSeed();
   const savedTarget = battle.activeTarget;
+  const savedEvent = { event: battle.event, eventDepth: battle.eventDepth, effect: battle.effect, effectState: battle.effectState };
   let total = 0;
   let samples = 0;
   try {
@@ -46,6 +50,9 @@ function estimateDamage(battle, source, target, moveId) {
         samples += 1;
       }
     }
+  } catch {
+    Object.assign(battle, savedEvent);
+    return 0;
   } finally {
     battle.prng.setSeed(savedSeed);
     battle.activeTarget = savedTarget;

@@ -7,11 +7,12 @@ const toId = text => String(text ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
 // ---- Generations ----------------------------------------------------------------------
 // Each generation is its own Battle Tower: its own Pokédex, rules, team builder, saves and history.
-export const GENERATIONS = [3, 4];
+export const GENERATIONS = [3, 4, 5];
 export const DEFAULT_GENERATION = 3;
 export const GENERATION_INFO = {
     3: { label: 'Gen 3', roman: 'III', region: 'Hoenn', year: '03' },
     4: { label: 'Gen 4', roman: 'IV', region: 'Sinnoh', year: '06' },
+    5: { label: 'Gen 5', roman: 'V', region: 'Unova', year: '10' },
 };
 export const generationOrDefault = value => {
     const gen = Number(value);
@@ -291,6 +292,16 @@ export const VOLATILE_EFFECTS = {
         start: (name, parts) => `${name} learned ${parts[4] || 'a move'}!`,
     },
     // ---- Gen 4 effects.
+    // Gen 5: Telekinesis lifts the target for 3 turns; Smack Down grounds it until it switches out.
+    telekinesis: {
+        chip: ['Telekinesis', 'bad'], title: 'Floating: immune to Ground-type moves, but every other move hits it.',
+        start: name => `${name} was hurled into the air!`,
+        end: name => `${name} was freed from the telekinesis!`,
+    },
+    smackdown: {
+        chip: ['Smacked Down', 'bad'], title: 'Grounded: Ground-type moves hit it even if it is Flying-type or levitating.',
+        start: name => `${name} fell straight down!`,
+    },
     magnetrise: {
         chip: ['Magnet Rise', 'good'], title: 'Levitating: immune to Ground-type moves.',
         start: name => `${name} levitated with electromagnetism!`,
@@ -323,7 +334,9 @@ export const VOLATILE_EFFECTS = {
         end: name => `${name} switched its Attack and Defense back!`,
     },
     slowstart: {
-        chip: ['Slow Start', 'bad'], title: 'Attack and Speed are halved for five turns.',
+        // The server sends the turns left (this one included); the log's start line alone gives true.
+        chip: [value => (Number.isFinite(value) ? `Slow Start · ${value} turn${value === 1 ? '' : 's'}` : 'Slow Start'), 'bad'],
+        title: 'Attack and Speed are halved for five turns.',
         start: name => `${name} can't get it going!`,
         end: name => `${name} finally got its act together!`,
     },
@@ -480,6 +493,16 @@ const FORMES_WITH_SPRITES = {
         'bug', 'dark', 'dragon', 'electric', 'fighting', 'fire', 'flying', 'ghost', 'grass',
         'ground', 'ice', 'poison', 'psychic', 'rock', 'steel', 'water',
     ],
+    // Gen 5
+    basculin: ['bluestriped'],
+    darmanitan: ['zen'],
+    tornadus: ['therian'],
+    thundurus: ['therian'],
+    landorus: ['therian'],
+    kyurem: ['black', 'white'],
+    keldeo: ['resolute'],
+    meloetta: ['pirouette'],
+    genesect: ['douse', 'shock', 'burn', 'chill'],
 };
 export const SPRITE_FORME_BASES = {
     castformsunny: 'castform', castformrainy: 'castform', castformsnowy: 'castform',

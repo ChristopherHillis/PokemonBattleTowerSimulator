@@ -134,6 +134,12 @@ function hiddenPowerMoveInfo(pokemon) {
 function volatileValue(pokemon, id) {
   if (id === 'transform') return Boolean(pokemon.transformed);
   if (id === 'mimic') return !pokemon.transformed && pokemon.moveSlots.some(slot => slot.virtual);
+  // Gen 4 keeps Slow Start's countdown in the ability's own state, not in a volatile (Gen 5+): report it
+  // (turns left, this one included) while it runs, so the page keeps the chip until it ends.
+  if (id === 'slowstart' && !pokemon.volatiles.slowstart) {
+    const counter = Number(pokemon.abilityState?.counter) || 0;
+    return pokemon.isActive && counter > 0 && pokemon.hasAbility('slowstart') ? counter : false;
+  }
   const state = pokemon.volatiles[id];
   if (!state) return false;
   if (id === 'perishsong') return Number.isFinite(state.duration) ? state.duration : 3;
@@ -159,26 +165,42 @@ function currentStat(pokemon, stat) {
   }
 }
 
-function pokemonSummary(pokemon, { revealMoves = false, slot = 0, hidden = false } = {}) {
+// Gen 5 Illusion: while Zoroark is disguised, the log names it as the Pokémon it copies. On the
+// opponent's side `looksLike` is that Pokémon (see opponentAppearances): the summary shows its name,
+// species, types and sprite with Zoroark's own HP, status, boosts and effects, as Showdown's client
+// does. `moveSources` adds the moves other Pokémon used under the same appearance (Showdown lists every
+// move seen under one name together, which is how a fifth move gives Zoroark away).
+function pokemonSummary(pokemon, { revealMoves = false, slot = 0, hidden = false, looksLike = pokemon, moveSources = [] } = {}) {
   if (hidden) return { slot, revealed: false };
   const summary = {
     slot,
     revealed: true,
-    name: pokemon.name,
-    species: pokemon.species.name,
-    level: pokemon.level,
-    num: pokemon.species.num,
-    types: pokemon.getTypes(),
+    name: looksLike.name,
+    species: looksLike.species.name,
+    level: looksLike.level,
+    num: looksLike.species.num,
+    types: looksLike === pokemon ? pokemon.getTypes() : looksLike.species.types,
     hp: pokemon.hp,
     maxhp: pokemon.maxhp,
     status: pokemon.status,
     fainted: pokemon.fainted,
-    shiny: isShinyPokemon(pokemon),
+    shiny: isShinyPokemon(looksLike),
     active: pokemon.isActive,
     boosts: { ...pokemon.boosts },
     // Every effect in VOLATILE_EFFECTS (battle-data.js), so the page can draw whichever it supports.
     volatiles: Object.fromEntries(VOLATILE_IDS.map(id => [id, volatileValue(pokemon, id)])),
   };
+  // The player's own disguised Zoroark: the Pokémon it appears as on the field (the log uses that name
+  // and species), so the page can draw it the way Showdown does. Never sent for the opponent.
+  if (revealMoves === true && pokemon.illusion) {
+    summary.illusion = {
+      name: pokemon.illusion.name,
+      species: pokemon.illusion.species.name,
+      num: pokemon.illusion.species.num,
+      types: pokemon.illusion.species.types,
+      shiny: isShinyPokemon(pokemon.illusion),
+    };
+  }
   // Cloud Nine / Air Lock: the page cancels the weather's look the moment this Pokémon switches in.
   // (Gens 3-4 do not announce these abilities in the log.)
   const weatherSuppressor = weatherSuppressingAbility(pokemon);
@@ -198,8 +220,10 @@ function pokemonSummary(pokemon, { revealMoves = false, slot = 0, hidden = false
     });
   }
   if (revealMoves) {
-    summary.moves = pokemon.moveSlots
+    const seen = new Set();
+    summary.moves = [pokemon, ...moveSources].flatMap(source => source.moveSlots)
       .filter(move => revealMoves === 'used' ? move.used : true)
+      .filter(move => !seen.has(move.id) && seen.add(move.id))
       .map(move => {
         // The opponent's Hidden Power shows as plain "Hidden Power", as in Showdown: its type (from
         // the IVs) is not sent to the page, so neither its name nor its animation gives it away.
@@ -258,6 +282,9 @@ function getFieldState(battle) {
   const weatherState = battle.field.weatherState;
   const trickRoom = battle.field.pseudoWeather.trickroom;
   const gravity = battle.field.pseudoWeather.gravity;
+  // Gen 5 rooms: Magic Room (held items do nothing) and Wonder Room (Defense and Sp. Def swap).
+  const magicRoom = battle.field.pseudoWeather.magicroom;
+  const wonderRoom = battle.field.pseudoWeather.wonderroom;
   return {
     weather: battle.field.weather || '',
     weatherTurns: weatherState?.duration ?? null,
@@ -266,6 +293,10 @@ function getFieldState(battle) {
     trickRoomTurns: trickRoom?.duration ?? null,
     gravity: Boolean(gravity),
     gravityTurns: gravity?.duration ?? null,
+    magicRoom: Boolean(magicRoom),
+    magicRoomTurns: magicRoom?.duration ?? null,
+    wonderRoom: Boolean(wonderRoom),
+    wonderRoomTurns: wonderRoom?.duration ?? null,
     hazards: {
       player: getSideHazards(battle.p1),
       opponent: getSideHazards(battle.p2),
@@ -326,22 +357,116 @@ function availableActions(side) {
   };
 }
 
-function battleState(entry) {
+// ---- Opponent appearances (Gen 5 Illusion) ------------------------------------------------------
+// The page sees the opponent the way Showdown's client does: by the names and species in the log.
+// A disguised Zoroark is shown as the Pokémon it copies (also once it switches out still disguised:
+// Showdown keeps the disguise while it is benched). One that faints without its Illusion breaking
+// (poison, weather...) stays shown as that Pokémon, fainted, until the real one appears; then the page
+// learns it was Zoroark, as Showdown's client works out. When two Pokémon look the same (the disguise
+// and the real one), the page gets one entry, the one seen on the field last, as Showdown merges them.
+const p2Ident = /^p2[a-z]?:\s*/i;
+const identity = (name, speciesId) => `${Dex.toID(name)}|${speciesId}`;
+const hasIllusion = pokemon => pokemon.getAbility().id === 'illusion' || pokemon.baseAbility === 'illusion';
+
+function trackOpponentAppearances(entry) {
   const { battle } = entry;
-  for (const line of battle.log) {
-    const parts = line.split('|');
+  const track = entry.appearances ||= { scanned: 0, seq: 0, lastSeen: new Map(), faintedAs: new Map(), disguiseOf: new Map() };
+  // After |split| Showdown writes a private copy of the next line, then the public one: keep the public one.
+  const lines = battle.log.slice(track.scanned)
+    .filter((line, index, all) => !all[index - 1]?.startsWith('|split|'))
+    .filter(line => !line.startsWith('|split|'))
+    .map(line => line.split('|'));
+  track.scanned = battle.log.length;
+  const byName = name => battle.p2.pokemon.find(pokemon => Dex.toID(pokemon.name) === Dex.toID(name));
+  const isP2Switch = parts => ['switch', 'drag'].includes(parts[1]) && p2Ident.test(parts[2] || '');
+  const lastSwitch = lines.findLastIndex(isP2Switch);
+  lines.forEach((parts, index) => {
     const command = parts[1];
     const ident = parts[2] || '';
-    if (!['switch', 'drag', 'replace'].includes(command) || !/^p2[a-z]?:/i.test(ident)) continue;
-    const name = ident.replace(/^p2[a-z]?:\s*/i, '');
-    const speciesId = Dex.toID((parts[3] || '').split(',')[0]);
-    const speciesMatches = battle.p2.pokemon.filter(pokemon => pokemon.species.id === speciesId);
-    const pokemon = speciesMatches.find(candidate => Dex.toID(candidate.name) === Dex.toID(name)) ||
-      (speciesMatches.length === 1 ? speciesMatches[0] : null) ||
-      battle.p2.pokemon.find(candidate => Dex.toID(candidate.name) === Dex.toID(name));
-    if (!pokemon) throw new Error(`Could not resolve opponent switch event: ${line}`);
+    if (!p2Ident.test(ident)) return;
+    const name = ident.replace(p2Ident, '');
+    let pokemon = null;
+    if (command === 'faint') {
+      // A disguised Zoroark fainting without its Illusion breaking faints under the copied name.
+      const copied = byName(name);
+      for (const [zoroark, lookalike] of track.disguiseOf) {
+        if (lookalike === copied && zoroark.fainted && !copied.fainted) track.faintedAs.set(zoroark, copied);
+      }
+      return;
+    }
+    if (command === 'replace') {
+      pokemon = byName(name); // Illusion broke: this is Zoroark itself
+      track.faintedAs.delete(pokemon);
+      // The Pokémon it copied stays in the party list (it is known to be there), as in Showdown.
+      const copied = track.disguiseOf.get(pokemon);
+      if (copied) entry.revealedOpponentPokemon.add(copied);
+      track.disguiseOf.delete(pokemon);
+    } else if (command === 'switch' || command === 'drag') {
+      const speciesId = Dex.toID((parts[3] || '').split(',')[0]);
+      const key = identity(name, speciesId);
+      const real = battle.p2.pokemon.find(candidate => identity(candidate.name, candidate.species.id) === key);
+      const until = lines.slice(index + 1).findIndex(isP2Switch);
+      const following = lines.slice(index + 1, until < 0 ? undefined : index + 1 + until);
+      const brokeAs = following.find(next => next[1] === 'replace');
+      const faintedHere = following.some(next => next[1] === 'faint' && Dex.toID((next[2] || '').replace(p2Ident, '')) === Dex.toID(name));
+      const faintedZoroark = battle.p2.pokemon.find(candidate => candidate.fainted && hasIllusion(candidate) && candidate !== real);
+      const active = battle.p2.active.find(candidate => candidate && !candidate.fainted);
+      const activeLooks = active && (active.illusion || active);
+      if (brokeAs) {
+        pokemon = byName(brokeAs[2].replace(p2Ident, ''));
+      } else if (faintedHere && real && !real.fainted && faintedZoroark) {
+        pokemon = faintedZoroark; // fainted without its Illusion breaking
+        track.faintedAs.set(pokemon, real);
+      } else if (index === lastSwitch && activeLooks && identity(activeLooks.name, activeLooks.species.id) === key) {
+        pokemon = active;
+      } else {
+        pokemon = battle.p2.pokemon.find(candidate => candidate.illusion &&
+          identity(candidate.illusion.name, candidate.illusion.species.id) === key) || real;
+      }
+      if (pokemon && real && pokemon !== real) track.disguiseOf.set(pokemon, real);
+      // The real Pokémon appearing shows that a fainted look-alike was Zoroark.
+      if (pokemon && pokemon === real && !pokemon.illusion) {
+        for (const [zoroark, lookalike] of track.faintedAs) if (lookalike === real) track.faintedAs.delete(zoroark);
+      }
+    }
+    if (!pokemon) {
+      if (command === 'switch' || command === 'drag') throw new Error(`Could not resolve opponent switch event: ${parts.join('|')}`);
+      return;
+    }
     entry.revealedOpponentPokemon.add(pokemon);
+    track.lastSeen.set(pokemon, ++track.seq);
+  });
+  for (const pokemon of battle.p2.pokemon) if (pokemon.isActive) track.lastSeen.set(pokemon, ++track.seq);
+}
+
+// For each opponent Pokémon: who it looks like, whether the page sees it, and the other Pokémon whose
+// moves were seen under the same appearance.
+function opponentAppearances(entry) {
+  const track = entry.appearances;
+  const looksLike = pokemon => pokemon.illusion || track.faintedAs.get(pokemon) || pokemon;
+  const groups = new Map();
+  for (const pokemon of entry.battle.p2.pokemon) {
+    if (!entry.revealedOpponentPokemon.has(pokemon)) continue;
+    const look = looksLike(pokemon);
+    const key = identity(look.name, look.species.id);
+    groups.set(key, [...(groups.get(key) || []), pokemon]);
   }
+  const result = new Map();
+  for (const members of groups.values()) {
+    const shown = members.reduce((best, pokemon) =>
+      (track.lastSeen.get(pokemon) || 0) > (track.lastSeen.get(best) || 0) ? pokemon : best);
+    for (const pokemon of members) {
+      result.set(pokemon, pokemon === shown
+        ? { looksLike: looksLike(pokemon), moveSources: members.filter(other => other !== pokemon) }
+        : null);
+    }
+  }
+  return result;
+}
+
+function battleState(entry) {
+  const { battle } = entry;
+  trackOpponentAppearances(entry);
   for (const pokemon of battle.p2.pokemon) {
     if (pokemon.isActive || pokemon.fainted || pokemon.hp < pokemon.maxhp || pokemon.status) {
       entry.revealedOpponentPokemon.add(pokemon);
@@ -367,11 +492,12 @@ function battleState(entry) {
     },
     opponent: {
       name: battle.p2.name,
-      team: battle.p2.pokemon.map(pokemon => pokemonSummary(pokemon, {
+      team: (appearances => battle.p2.pokemon.map(pokemon => pokemonSummary(pokemon, {
         revealMoves: 'used',
         slot: teamSlot(pokemon),
-        hidden: !entry.revealedOpponentPokemon.has(pokemon),
-      })),
+        hidden: !appearances.get(pokemon),
+        ...appearances.get(pokemon),
+      })))(opponentAppearances(entry)),
     },
   };
 }

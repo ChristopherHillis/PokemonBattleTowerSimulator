@@ -1,5 +1,5 @@
 // Builds public/vendor/ai/search-worker.js: the search AI plus the Pokémon Showdown simulator and
-// the Gen 3 and Gen 4 data it needs, as one Web Worker script for the browser (AI_MODE=client).
+// the Gen 3, 4 and 5 data it needs, as one Web Worker script for the browser (AI_MODE=client).
 //
 //   npm run build:ai
 //
@@ -17,13 +17,13 @@ const showdownRoot = path.join(root, 'node_modules', 'pokemon-showdown');
 const simVersion = JSON.parse(readFileSync(path.join(showdownRoot, 'package.json'), 'utf8')).version;
 const outfile = path.join(root, 'public', 'vendor', 'ai', 'search-worker.js');
 
-// Gen 3 inherits its data from gen4 … gen8 and then the base data (Gen 4 from gen5 … gen8). Learnsets are only needed to
+// Gen 3 inherits its data from gen4 … gen8 and then the base data (Gen 4 from gen5 …, Gen 5 from gen6 …). Learnsets are only needed to
 // validate teams (done on the server), so they stay out of the bundle; so do text and Pokémon GO data.
 const TEXT_TABLES = {
   pokedex: 'PokedexText', moves: 'MovesText', abilities: 'AbilitiesText', items: 'ItemsText', default: 'DefaultText',
 };
-// The formats server.js battles use (gen3customgame, gen4customgame).
-const FORMAT_NAMES = ['[Gen 3] Custom Game', '[Gen 4] Custom Game'];
+// The formats server.js battles use (gen3customgame, gen4customgame, gen5customgame).
+const FORMAT_NAMES = ['[Gen 3] Custom Game', '[Gen 4] Custom Game', '[Gen 5] Custom Game'];
 const MOD_CHAIN = ['gen3', 'gen4', 'gen5', 'gen6', 'gen7', 'gen8'];
 const SKIPPED = new Set(['learnsets', 'pokemongo', 'tags']);
 const dataFiles = folder => readdirSync(path.join(showdownRoot, 'dist', folder))
