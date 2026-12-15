@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "node server.js",
     "start": "node server.js",
-    "build:ai": "node scripts/build-ai-worker.mjs"
+    "build:ai": "node scripts/build-ai-worker.mjs",
+    "postinstall": "node -e \"const fs=require('fs'),path=require('path');const lock=JSON.parse(fs.readFileSync('package-lock.json','utf8'));for(const[dir,info]of Object.entries(lock.packages||{}))if(dir&&info.optional&&!info.dev)fs.rmSync(dir,{recursive:true,force:true});const walk=dir=>{for(const entry of fs.readdirSync(dir,{withFileTypes:true})){const file=path.join(dir,entry.name);if(entry.isDirectory()){if(entry.name!=='node_modules')walk(file);}else if(file.endsWith('.map')||(file.endsWith('.ts')&&!file.split(path.sep).includes('dist')))fs.rmSync(file,{force:true});}};const showdown=path.join('node_modules','pokemon-showdown');if(fs.existsSync(showdown))walk(showdown);\""
   },
   "dependencies": {
     "pokemon-showdown": "^0.11.10"

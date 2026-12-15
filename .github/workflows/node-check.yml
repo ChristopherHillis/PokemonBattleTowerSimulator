@@ -13,7 +13,9 @@ jobs:
         with:
           node-version: 20
           cache: npm
-      - run: npm ci
+      # .npmrc skips optional packages (the deployed app does not need them); esbuild, used to
+      # rebuild the AI bundle below, gets its platform binary as one, so CI includes them.
+      - run: npm ci --include=optional
       - run: node --check server.js
       - run: node --check public/app.js
       - run: node --check ai/search-ai.js

@@ -31,6 +31,8 @@ Requires Node.js 16 or newer.
 npm install
 npm run dev
 ```
+
+To keep the deployed app small, `.npmrc` skips optional packages (Pokémon Showdown's database, mail and other server extras, which the tower never loads) and an install script removes Pokémon Showdown's source maps and TypeScript sources (the tower runs its compiled `dist/` code and only reads its JSON data). To rebuild the browser AI with `npm run build:ai`, install with `npm install --include=optional` first: esbuild's binary is an optional package.
 ## Rules and features
 
 - Generation 3 battle format and mechanics, run by Pokémon Showdown's simulator.
