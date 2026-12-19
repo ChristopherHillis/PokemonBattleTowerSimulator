@@ -131,6 +131,20 @@ function savedAiKnowledge() {
   }
 }
 
+// Which tier the trainer's Pokémon come from (Settings > Opponent tier), sent with each new battle.
+// It never limits the player's own team, except in Random Battles where both teams are generated.
+// Each generation lists the tiers it has (/api/dex's opponentTiers); a saved tier the current
+// generation lacks (Gen 4 has no RU) is sent as 'all'.
+const OPPONENT_TIER_KEY = 'tower-opponent-tier';
+
+function savedOpponentTier() {
+  try {
+    return localStorage.getItem(OPPONENT_TIER_KEY) || 'all';
+  } catch {
+    return 'all';
+  }
+}
+
 // ---- Saves: one independent slot per generation and facility -----------------------
 // Each slot holds that facility's last completed-battle checkpoint and run history. Generation 3
 // keeps the keys it always used; later generations add their own prefix ('tower-g4-...').
@@ -241,6 +255,7 @@ const state = {
   sfxVolume: savedSfxVolume(),
   musicVolume: savedMusicVolume(),
   aiKnowledge: savedAiKnowledge(),
+  opponentTier: savedOpponentTier(),
   battleMusic: null,
   busy: false,
   cryWarningShown: false,
@@ -366,6 +381,32 @@ function setAiKnowledge(value) {
     localStorage.setItem(AI_KNOWLEDGE_KEY, state.aiKnowledge);
   } catch {
     showToast('Your browser could not save the Trainer AI setting.');
+  }
+}
+
+function effectiveOpponentTier() {
+  return state.dex?.opponentTiers?.includes(state.opponentTier) ? state.opponentTier : 'all';
+}
+
+// Offers only the tiers the current generation has, showing the one that will be used.
+function renderOpponentTierSetting() {
+  const select = $('#opponent-tier');
+  const available = state.dex?.opponentTiers || ['all'];
+  for (const option of select.options) {
+    const offered = available.includes(option.value);
+    option.hidden = !offered;
+    option.disabled = !offered;
+  }
+  select.value = effectiveOpponentTier();
+}
+
+function setOpponentTier(value) {
+  state.opponentTier = value || 'all';
+  renderOpponentTierSetting();
+  try {
+    localStorage.setItem(OPPONENT_TIER_KEY, state.opponentTier);
+  } catch {
+    showToast('Your browser could not save the Opponent tier setting.');
   }
 }
 
@@ -4419,6 +4460,7 @@ async function startBattle() {
         facility: state.facility,
         gen: state.gen,
         aiKnowledge: state.aiKnowledge,
+        opponentTier: effectiveOpponentTier(),
       }),
     });
     startOpponentThinking(battle);
@@ -4530,6 +4572,9 @@ function bindBattleEvents() {
   aiKnowledge.value = state.aiKnowledge;
   showAiKnowledgeHelp();
   aiKnowledge.addEventListener('change', () => setAiKnowledge(aiKnowledge.value));
+  const opponentTier = $('#opponent-tier');
+  renderOpponentTierSetting();
+  opponentTier.addEventListener('change', () => setOpponentTier(opponentTier.value));
   const leaveDialog = $('#leave-confirmation');
   $('#back-to-team').addEventListener('click', () => {
     leaveDialog.returnValue = '';
@@ -4603,6 +4648,7 @@ async function useGenerationDex(gen) {
   state.movesById = new Map(state.dex.moves.map(move => [move.id, move]));
   resetSpeciesSearch();
   populateSpeciesPicker();
+  renderOpponentTierSetting();
 }
 
 function renderGenerationSwitch() {

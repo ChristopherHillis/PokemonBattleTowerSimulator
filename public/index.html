@@ -384,13 +384,26 @@
           Pokémon can catch it off guard.</dd>
       </div>
     </dl>
+    <label class="settings-control" for="opponent-tier"><span><b>Opponent tier</b><small>Which Pokémon opponents
+          bring (their sets can come from any tier). Your team is only limited in Random Battles; Little Cup
+          always uses Little Cup Pokémon. Applies from the next battle.</small></span><select id="opponent-tier">
+        <option value="all">All</option>
+        <option value="ubers">Ubers</option>
+        <option value="ou">OU</option>
+        <option value="uu">UU</option>
+        <option value="ru">RU</option>
+        <option value="nu">NU</option>
+        <option value="pu">PU</option>
+        <option value="zu">ZU</option>
+        <option value="lc">LC</option>
+      </select></label>
     <p class="settings-note">Changes are saved in this browser.</p>
   </dialog>
   <div id="toast" class="toast" role="status" hidden></div>
   <script>window.$ = { easing: {}, fx: { off: false } }; window.Config = { routes: { client: window.location.host } };</script>
   <script src="/vendor/showdown/battle-animations.js"></script>
   <script src="/vendor/showdown/battle-animations-moves.js"></script>
-  <script type="module" src="/app.js?v=0.6.28"></script>
+  <script type="module" src="/app.js?v=0.6.29"></script>
 </body>
 
 </html>

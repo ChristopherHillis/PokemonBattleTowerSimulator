@@ -103,6 +103,8 @@ const TRAINER_GIVEN_NAMES = [
   'Bianca', 'Dmitri', 'Elena', 'Felix', 'Greta', 'Hiro', 'Ingrid', 'Jasper', 'Kofi', 'Leila',
   'Mateo', 'Nadia', 'Oscar', 'Priya', 'Ravi', 'Sana', 'Tomas', 'Valen', 'Willa', 'Yusuf',
 ];
+// The tier a generated player team comes from: the Opponent tier setting in Random Battles only.
+const playerTierFor = (facility, opponentTier) => (facility === 'randoms' ? opponentTier : 'all');
 const pickRandom = list => list[Math.floor(Math.random() * list.length)];
 const randomTrainerName = () => `${pickRandom(TRAINER_CLASSES)} ${pickRandom(TRAINER_GIVEN_NAMES)}`;
 const MAX_BODY_BYTES = 100_000;
@@ -728,13 +730,16 @@ async function handleApi(request, response, url) {
 
   if (request.method === 'POST' && url.pathname === '/api/battles') {
     const payload = await readJson(request);
-    const { createOpponentTeam, formatId, prepareBattleTeam, validateTeam } = payload?.gen === undefined
+    const { createOpponentTeam, formatId, opponentTierOrAll, prepareBattleTeam, validateTeam } = payload?.gen === undefined
       ? generation
       : generationFor(payload.gen);
     const facility = facilityOrDefault(payload?.facility);
     const generatedTeamFacility = isGeneratedTeamFacility(facility);
+    // Settings > Opponent tier: the tier the trainer's Pokémon come from. It also picks the player's
+    // Pokémon in Random Battles, where both teams are generated; elsewhere the player brings anything.
+    const opponentTier = opponentTierOrAll(payload?.opponentTier);
     const playerTeam = generatedTeamFacility && (!Array.isArray(payload?.team) || payload.team.length === 0)
-      ? createOpponentTeam(facility)
+      ? createOpponentTeam(facility, playerTierFor(facility, opponentTier))
       : payload?.team;
     const problem = validateTeam(playerTeam, facility);
     if (problem) {
@@ -743,7 +748,7 @@ async function handleApi(request, response, url) {
     }
 
     const id = randomUUID();
-    const opponentTeam = prepareBattleTeam(createOpponentTeam(facility));
+    const opponentTeam = prepareBattleTeam(createOpponentTeam(facility, opponentTier));
     const trainerName = randomTrainerName();
     const battle = new Battle({
       formatid: formatId,
@@ -755,6 +760,7 @@ async function handleApi(request, response, url) {
       id,
       battle,
       facility,
+      opponentTier,
       aiKnowledge: AI_KNOWLEDGE.includes(payload?.aiKnowledge) ? payload.aiKnowledge : 'full',
       lastLogPosition: 0,
       revealedOpponentPokemon: new Set(),
@@ -814,7 +820,8 @@ async function handleApi(request, response, url) {
     settleOpponentChoices(entry, answer);
     if (isGeneratedTeamFacility(entry.facility) && entry.battle.ended &&
       entry.battle.winner === entry.battle.p1.name && !entry.nextPlayerTeam) {
-      entry.nextPlayerTeam = generationFor(entry.battle.gen).createOpponentTeam(entry.facility);
+      entry.nextPlayerTeam = generationFor(entry.battle.gen)
+        .createOpponentTeam(entry.facility, playerTierFor(entry.facility, entry.opponentTier));
     }
     const state = battleState(entry);
     entry.lastLogPosition = entry.battle.log.length;
