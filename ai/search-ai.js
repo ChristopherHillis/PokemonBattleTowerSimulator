@@ -7,9 +7,10 @@
 // The forward model is the real Pokémon Showdown simulator: every iteration clones the live battle,
 // so every Gen 3 mechanic the battle itself uses is also what the AI plans with.
 //
-// What the AI may know: the player's whole team (as the old Tower AI did), but never the action the
-// player has already chosen this turn (it is cleared in every clone), and never the battle's future
-// random rolls (every clone gets a fresh random seed).
+// What the AI may know: by default the player's whole team (as the old Tower AI did); with the
+// "revealed only" setting it searches several guessed versions of the battle instead
+// (ai/revealed-info.js). Never the action the player has already chosen this turn (it is cleared
+// in every clone), and never the battle's future random rolls (every clone gets a fresh seed).
 //
 // The same module runs on the server (AI_MODE=search) and, bundled with the simulator, in the
 // player's browser (AI_MODE=client, public/vendor/ai/search-worker.js; build with npm run build:ai).
@@ -258,9 +259,19 @@ export function snapshotForClient(battle) {
 
 // The browser's entry point: the search on a snapshot made by snapshotForClient.
 export function chooseSearchActionFromSnapshot(json, sideId = 'p2', settings = SEARCH_SETTINGS) {
-  const battle = Battle.fromJSON(json);
-  battle.send = () => {};
-  return chooseSearchAction(battle, sideId, settings);
+  return chooseSearchActionFromSnapshots([json], sideId, settings);
+}
+
+// The search over several snapshots of the same decision that differ only in what the AI guessed
+// about the player's hidden information (ai/revealed-info.js): one tree, each simulation played
+// on the next snapshot in turn, so the choice is the one that does best across the guesses.
+export function chooseSearchActionFromSnapshots(jsons, sideId = 'p2', settings = SEARCH_SETTINGS) {
+  const battles = jsons.map(json => {
+    const battle = Battle.fromJSON(json);
+    battle.send = () => {};
+    return battle;
+  });
+  return searchRoots(battles, sideId, settings);
 }
 
 function cloneForSearch(rootJson) {
@@ -278,37 +289,99 @@ function decided(stats, options, remaining, share) {
   return visits[1] + remaining < visits[0] * share;
 }
 
-// Runs the search and returns the option the AI side should send to the live battle.
+// Runs the search and returns the option the AI side should send to the live battle. Given an
+// array of battles (guessed versions of the live one), it searches across all of them.
 export function chooseSearchAction(battle, sideId = 'p2', settings = SEARCH_SETTINGS) {
-  const rootOptions = searchOptions(battle, battle[sideId]);
+  return searchRoots(Array.isArray(battle) ? battle : [battle], sideId, settings);
+}
+
+// The search from one or more battles of the same decision (the AI side's options are the same in
+// each). An option one battle finds pointless is kept if another does not.
+//
+// Several battles are guessed versions of the live one (ai/revealed-info.js). They share one tree,
+// each simulation played on the next guess in turn, so the whole budget builds one search. The
+// player's options are told apart by what they are ("move 3" is Wood Hammer in one guess and
+// Earthquake in another; "switch 4" may be a different Pokémon), so the player is always credited
+// with the right move in each guess. settings.treePerWorld instead searches each guess in its own
+// tree with an equal share of the budget and averages their visit shares (Foul Play's way).
+function searchRoots(battles, sideId, settings) {
+  const rootOptions = legalOptions(battles[0][sideId])
+    .filter(option => battles.some(battle => searchOptions(battle, battle[sideId]).includes(option)));
   if (rootOptions.length <= 1) return rootOptions[0] || 'default';
 
+  const rootJsons = battles.map(snapshot);
+  const started = performance.now();
+  const policy = new Map(rootOptions.map(option => [option, 0]));
+  const budget = Math.max(settings.iterations, rootOptions.length);
+  const groups = settings.treePerWorld && rootJsons.length > 1 ? rootJsons.map(json => [json]) : [rootJsons];
+  let iterations = 0;
+  groups.forEach((group, index) => {
+    const remaining = groups.length - index;
+    const share = {
+      iterations: Math.max(rootOptions.length, Math.round(budget / groups.length)),
+      // What is left of the time limit, shared between the trees still to search.
+      timeMs: Math.max(0, settings.timeMs - (performance.now() - started)) / remaining,
+    };
+    const result = searchTree(group, rootOptions, sideId, settings, share);
+    iterations += result.iterations;
+    const total = rootOptions.reduce((sum, option) => sum + (result.stats.get(option)?.visits || 0), 0);
+    if (!total) return;
+    for (const option of rootOptions) {
+      policy.set(option, policy.get(option) + (result.stats.get(option)?.visits || 0) / total / groups.length);
+    }
+  });
+
+  const choice = finalPick(policy, rootOptions, settings.candidateShare);
+  if (settings.log) {
+    const elapsed = Math.round(performance.now() - started);
+    const worlds = rootJsons.length > 1 ? ` over ${rootJsons.length} guessed teams` : '';
+    console.log(`[ai] ${choice} after ${iterations}/${budget} simulations${worlds} in ${elapsed} ms`);
+  }
+  return choice;
+}
+
+// The foe's options as the tree records them: by the move or Pokémon each one is, not by its slot.
+// A label is the option plus '#' and that identity; choose() takes the part before the '#'.
+function foeLabels(battle, side, options) {
+  const pokemon = side.active[0];
+  return options.map(option => {
+    const move = /^move (\d)$/.exec(option);
+    if (move) return `${option}#${pokemon?.moveSlots[Number(move[1]) - 1]?.id || ''}`;
+    const swap = /^switch (\d)$/.exec(option);
+    if (swap) return `${option}#${side.pokemon[Number(swap[1]) - 1]?.species.id || ''}`;
+    return option;
+  });
+}
+const optionOf = label => label.split('#')[0];
+
+// One decoupled-UCT search over one or more battles' JSON (taken in turn); returns the AI side's
+// root statistics.
+function searchTree(rootJsons, rootOptions, sideId, settings, { iterations: budget, timeMs }) {
   const foeId = sideId === 'p1' ? 'p2' : 'p1';
-  const rootJson = snapshot(battle);
   const root = new SearchNode();
   const started = performance.now();
   const rootStats = root.stats[sideId];
-  const budget = Math.max(settings.iterations, rootOptions.length);
   let iterations = 0;
   for (; iterations < budget; iterations += 1) {
     if (iterations >= rootOptions.length) {
-      if (performance.now() - started >= settings.timeMs) break;
+      if (performance.now() - started >= timeMs) break;
       if (iterations % 16 === 0 && decided(rootStats, rootOptions, budget - iterations, settings.candidateShare)) break;
     }
-    const sim = cloneForSearch(rootJson);
+    const sim = cloneForSearch(rootJsons[iterations % rootJsons.length]);
     const path = [];
     let node = root;
     for (let depth = 0; depth < settings.maxDepth && !sim.ended; depth += 1) {
       const options = { p1: searchOptions(sim, sim.p1), p2: searchOptions(sim, sim.p2) };
       if (depth === 0) options[sideId] = options[sideId].filter(option => rootOptions.includes(option));
       if (!options.p1.length && !options.p2.length) break;
+      if (rootJsons.length > 1) options[foeId] = foeLabels(sim, sim[foeId], options[foeId]);
       const picks = {
         p1: node.select('p1', options.p1, settings.exploration),
         p2: node.select('p2', options.p2, settings.exploration),
       };
       try {
-        if (picks.p1 !== null) choose(sim, 'p1', picks.p1);
-        if (picks.p2 !== null) choose(sim, 'p2', picks.p2);
+        if (picks.p1 !== null) choose(sim, 'p1', optionOf(picks.p1));
+        if (picks.p2 !== null) choose(sim, 'p2', optionOf(picks.p2));
       } catch {
         break; // a simulator error ends this rollout; it is scored where it stopped
       }
@@ -322,26 +395,21 @@ export function chooseSearchAction(battle, sideId = 'p2', settings = SEARCH_SETT
       visited.record(foeId, picks[foeId], 1 - value);
     }
   }
-
-  const choice = finalPick(root.stats[sideId], rootOptions, settings.candidateShare);
-  if (settings.log) {
-    const elapsed = Math.round(performance.now() - started);
-    console.log(`[ai] ${choice} after ${iterations}/${budget} simulations in ${elapsed} ms`);
-  }
-  return choice;
+  return { stats: rootStats, iterations };
 }
 
-// Foul Play's final pick: visit share, keep >= 75% of the best, weighted random among those.
-function finalPick(stats, rootOptions, candidateShare) {
+// Foul Play's final pick from the policy (each option's share of the search): keep the options
+// with at least 75% of the best share, then a weighted random choice among those.
+function finalPick(policyMap, rootOptions, candidateShare) {
   const policy = rootOptions
-    .map(option => ({ option, visits: stats.get(option)?.visits || 0 }))
-    .filter(entry => entry.visits > 0);
+    .map(option => ({ option, weight: policyMap.get(option) || 0 }))
+    .filter(entry => entry.weight > 0);
   if (!policy.length) return rootOptions[0];
-  const top = Math.max(...policy.map(entry => entry.visits));
-  const candidates = policy.filter(entry => entry.visits >= top * candidateShare);
-  let roll = Math.random() * candidates.reduce((sum, entry) => sum + entry.visits, 0);
+  const top = Math.max(...policy.map(entry => entry.weight));
+  const candidates = policy.filter(entry => entry.weight >= top * candidateShare);
+  let roll = Math.random() * candidates.reduce((sum, entry) => sum + entry.weight, 0);
   for (const entry of candidates) {
-    roll -= entry.visits;
+    roll -= entry.weight;
     if (roll <= 0) return entry.option;
   }
   return candidates[0].option;

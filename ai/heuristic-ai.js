@@ -5,8 +5,11 @@
 // It costs almost no CPU, so it is the fallback whenever the search AI cannot run: the browser
 // did not send a choice (AI_MODE=client), or the server is set to AI_MODE=heuristic.
 //
-// It knows the player's whole team (as the Battle Tower trainers did), but never the action the
-// player has already chosen this turn.
+// By default it knows the player's whole team (as the Battle Tower trainers did). With the "revealed
+// only" setting the server hands it a guessed copy of the battle instead (ai/revealed-info.js), in
+// which the player's Pokémon hold only the moves they have used, so its threat estimates rest on
+// those moves and the Pokémon's types. Either way it never sees the action the player has already
+// chosen this turn.
 
 import { HAZARD_IDS, hiddenPowerCategory } from '../public/battle-data.js';
 
@@ -335,7 +338,8 @@ function forcedSwitchTarget(battle) {
 function chooseForcedSwitch(battle) {
   const opponentSide = battle.p2;
   const target = forcedSwitchTarget(battle);
-  const targets = target ? [target] : battle.p1.pokemon.filter(pokemon => !pokemon.fainted);
+  // Pokémon the player has not shown yet (placeholders in a revealed-only battle) are not counted.
+  const targets = target ? [target] : battle.p1.pokemon.filter(pokemon => !pokemon.fainted && !pokemon.aiUnseen);
   const candidates = opponentSide.pokemon
     .map((pokemon, index) => ({ pokemon, index }))
     .filter(({ pokemon }) => !pokemon.isActive && !pokemon.fainted);

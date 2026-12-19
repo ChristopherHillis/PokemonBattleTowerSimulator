@@ -126,6 +126,12 @@ body.battle-view-active .generation-switch { opacity: .45; pointer-events: none;
 .volume-input { display: flex; align-items: center; gap: 10px; }
 .volume-input input { width: 135px; accent-color: var(--acid); }
 .volume-input output { min-width: 34px; color: var(--acid); font: 9px var(--mono); text-align: right; }
+.settings-ai-help { display: grid; gap: 8px; margin: 0 0 12px; }
+.settings-ai-help > div { padding: 8px 10px; border-left: 2px solid rgba(134,154,165,.2); }
+.settings-ai-help > div.is-selected { border-left-color: var(--acid); background: rgba(134,154,165,.06); }
+.settings-ai-help dt { color: #c6d1cc; font: 600 10px var(--sans); }
+.settings-ai-help > div.is-selected dt { color: var(--acid); }
+.settings-ai-help dd { margin: 4px 0 0; color: #89979a; font: 9px/1.5 var(--sans); }
 .settings-note { margin: 9px 0 0; color: #78868d; font: 8px var(--mono); }
 .leave-description { margin: 0; color: #a4b0b0; font-size: 11px; line-height: 1.6; }
 .leave-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 22px; }

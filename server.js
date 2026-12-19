@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { gzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import Showdown from 'pokemon-showdown';
 import {
@@ -13,6 +14,7 @@ import {
 import { createGeneration } from './lib/generation.js';
 import { chooseSearchAction, snapshotForClient, SEARCH_SETTINGS } from './ai/search-ai.js';
 import { chooseHeuristicAction } from './ai/heuristic-ai.js';
+import { buildRevealedWorlds } from './ai/revealed-info.js';
 
 const { Battle, Dex } = Showdown;
 const root = path.dirname(fileURLToPath(import.meta.url));
@@ -61,6 +63,20 @@ const CLIENT_SEARCH_SETTINGS = {
   maxDepth: SEARCH_SETTINGS.maxDepth,
 };
 const AI_CHOICE_PATTERN = /^(move [1-4]|switch [1-6]|default)$/;
+// What the trainer knows about the player's team, chosen per battle in the page's Settings:
+// full:     the whole submitted team, as the cartridge's Battle Tower trainers did. (Default.)
+// revealed: only what the player has shown; the rest is guessed (ai/revealed-info.js). The search
+//           searches AI_WORLDS guessed versions of the battle (default 4), each with its own share of
+//           the budget, which is AI_REVEALED_BUDGET times the full-team one (default 2: simulations
+//           and time limit), so each guess still gets a useful search.
+const AI_KNOWLEDGE = ['full', 'revealed'];
+const AI_WORLDS = Math.min(16, Math.round(envNumber('AI_WORLDS', 4)));
+const AI_REVEALED_BUDGET = Math.min(8, envNumber('AI_REVEALED_BUDGET', 2));
+const revealedBudget = settings => ({
+  ...settings,
+  iterations: Math.round(settings.iterations * AI_REVEALED_BUDGET),
+  timeMs: Math.round(settings.timeMs * AI_REVEALED_BUDGET),
+});
 // One Battle Tower per generation (lib/generation.js): its own Pokédex, rules and team generation.
 // Requests name theirs with `gen` (default: Generation 3); a battle keeps the one it started with.
 const generations = new Map(GENERATIONS.map(gen => [gen, createGeneration(gen, { root })]));
@@ -91,12 +107,18 @@ const pickRandom = list => list[Math.floor(Math.random() * list.length)];
 const randomTrainerName = () => `${pickRandom(TRAINER_CLASSES)} ${pickRandom(TRAINER_GIVEN_NAMES)}`;
 const MAX_BODY_BYTES = 100_000;
 
+// Large replies (a battle state carrying the browser AI's snapshots) are gzipped for browsers that
+// accept it: the revealed-only trainer sends several snapshots per decision.
 function sendJson(response, status, body) {
-  response.writeHead(status, {
-    'Content-Type': 'application/json; charset=utf-8',
-    'Cache-Control': 'no-store',
-  });
-  response.end(JSON.stringify(body));
+  const json = JSON.stringify(body);
+  const headers = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' };
+  if (json.length > 8192 && /\bgzip\b/.test(String(response.req?.headers['accept-encoding'] || ''))) {
+    response.writeHead(status, { ...headers, 'Content-Encoding': 'gzip', Vary: 'Accept-Encoding' });
+    response.end(gzipSync(json));
+    return;
+  }
+  response.writeHead(status, headers);
+  response.end(json);
 }
 
 async function readJson(request) {
@@ -513,13 +535,41 @@ function clientAiRequest(entry) {
   const request = battle.p2.activeRequest;
   if (AI_MODE !== 'client' || battle.ended || !request || request.wait || battle.p2.isChoiceDone()) return null;
   if (entry.aiPending?.request !== request) entry.aiPending = { request, token: randomUUID() };
+  let roots;
+  try {
+    roots = entry.aiKnowledge === 'revealed'
+      ? { snapshots: revealedWorlds(entry).map(snapshotForClient) }
+      : { snapshot: snapshotForClient(battle) };
+  } catch (error) {
+    // No search in the browser this time: the server's heuristic AI plays the decision.
+    console.error('[ai] could not prepare the browser search:', error);
+    roots = { snapshots: [] };
+  }
   return {
     token: entry.aiPending.token,
     worker: AI_WORKER_URL,
     simVersion: SIM_VERSION,
-    settings: CLIENT_SEARCH_SETTINGS,
-    snapshot: snapshotForClient(battle),
+    settings: entry.aiKnowledge === 'revealed' ? revealedBudget(CLIENT_SEARCH_SETTINGS) : CLIENT_SEARCH_SETTINGS,
+    ...roots,
   };
+}
+
+// The guessed versions of the battle a "revealed only" trainer plays on (ai/revealed-info.js).
+function revealedWorlds(entry, options = {}) {
+  const generation = generationFor(entry.battle.gen);
+  return buildRevealedWorlds(entry, generation, snapshotForClient(entry.battle), { count: AI_WORLDS, ...options });
+}
+
+// The battle the heuristic AI reads: the live one, or for a "revealed only" trainer a guessed one
+// that holds only the moves the player has used.
+function heuristicBattle(entry) {
+  if (entry.aiKnowledge !== 'revealed') return entry.battle;
+  try {
+    return revealedWorlds(entry, { count: 1, guessMoves: false })[0];
+  } catch (error) {
+    console.error('[ai] could not build the revealed-only battle; the heuristic AI reads the live one:', error);
+    return entry.battle;
+  }
 }
 
 // The browser's answer, if it is for the decision the trainer faces now.
@@ -534,7 +584,15 @@ function chooseOpponentAction(entry, answer) {
   const battle = entry.battle;
   let choice = null;
   let source = AI_MODE;
-  if (AI_MODE === 'search') choice = chooseSearchAction(battle, 'p2');
+  if (AI_MODE === 'search') {
+    try {
+      choice = entry.aiKnowledge === 'revealed'
+        ? chooseSearchAction(revealedWorlds(entry), 'p2', revealedBudget(SEARCH_SETTINGS))
+        : chooseSearchAction(battle, 'p2');
+    } catch (error) {
+      console.error('[ai] search failed:', error);
+    }
+  }
   else if (AI_MODE === 'client') choice = browserChoice(entry, answer);
   if (choice && !battle.choose('p2', choice)) {
     battle.p2.clearChoice();
@@ -545,7 +603,7 @@ function chooseOpponentAction(entry, answer) {
   } else {
     // The heuristic AI: AI_MODE=heuristic, or the browser's answer was missing, stale or not legal.
     source = 'heuristic';
-    choice = chooseHeuristicAction(battle, entry.heuristicMemory) || 'default';
+    choice = chooseHeuristicAction(heuristicBattle(entry), entry.heuristicMemory) || 'default';
     if (!battle.choose('p2', choice)) {
       battle.p2.clearChoice();
       choice = 'default';
@@ -553,7 +611,7 @@ function chooseOpponentAction(entry, answer) {
     }
   }
   entry.aiPending = null;
-  if (SEARCH_SETTINGS.log) console.log(`[ai] ${entry.id.slice(0, 8)} turn ${battle.turn}: ${choice} (${source})`);
+  if (SEARCH_SETTINGS.log) console.log(`[ai] ${entry.id.slice(0, 8)} turn ${battle.turn}: ${choice} (${source}, ${entry.aiKnowledge})`);
 }
 
 function settleOpponentChoices(entry, answer = null) {
@@ -697,6 +755,7 @@ async function handleApi(request, response, url) {
       id,
       battle,
       facility,
+      aiKnowledge: AI_KNOWLEDGE.includes(payload?.aiKnowledge) ? payload.aiKnowledge : 'full',
       lastLogPosition: 0,
       revealedOpponentPokemon: new Set(),
       heuristicMemory: {},

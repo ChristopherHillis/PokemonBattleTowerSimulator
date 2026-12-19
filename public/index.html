@@ -366,6 +366,24 @@
     <label class="settings-control settings-volume" for="music-volume"><span><b>Battle music</b><small>Random local
           theme during each battle.</small></span><span class="volume-input"><input id="music-volume" type="range"
           min="0" max="100" step="1"><output id="music-volume-value" for="music-volume">25%</output></span></label>
+    <label class="settings-control" for="ai-knowledge"><span><b>Trainer AI</b><small>What the opponent knows about
+          your team. Applies from the next battle.</small></span><select id="ai-knowledge">
+        <option value="full">Full team</option>
+        <option value="revealed">Revealed only</option>
+      </select></label>
+    <dl id="ai-knowledge-help" class="settings-ai-help">
+      <div data-mode="full">
+        <dt>Full team</dt>
+        <dd>Knows your whole team from the first turn: every Pokémon, move, item, ability and stat spread, as the
+          original Battle Tower trainers did. Your team holds no surprises for it.</dd>
+      </div>
+      <div data-mode="revealed">
+        <dt>Revealed only</dt>
+        <dd>Knows only what you show in battle: Pokémon you send out, moves you use, and items and abilities once
+          they activate. It guesses the rest from common sets, so unusual sets, unseen coverage and your benched
+          Pokémon can catch it off guard.</dd>
+      </div>
+    </dl>
     <p class="settings-note">Changes are saved in this browser.</p>
   </dialog>
   <div id="toast" class="toast" role="status" hidden></div>

@@ -116,6 +116,21 @@ function savedMusicVolume() {
   }
 }
 
+// What the trainer AI knows about the player's team (Settings > Trainer AI), sent with each new
+// battle: 'full' (the whole team, as the cartridge's tower trainers did) or 'revealed' (only what
+// the player has shown in battle; the server guesses the rest).
+const AI_KNOWLEDGE_KEY = 'tower-ai-knowledge';
+const AI_KNOWLEDGE_OPTIONS = ['full', 'revealed'];
+
+function savedAiKnowledge() {
+  try {
+    const stored = localStorage.getItem(AI_KNOWLEDGE_KEY);
+    return AI_KNOWLEDGE_OPTIONS.includes(stored) ? stored : 'full';
+  } catch {
+    return 'full';
+  }
+}
+
 // ---- Saves: one independent slot per generation and facility -----------------------
 // Each slot holds that facility's last completed-battle checkpoint and run history. Generation 3
 // keeps the keys it always used; later generations add their own prefix ('tower-g4-...').
@@ -225,6 +240,7 @@ const state = {
   battleFloor: null,
   sfxVolume: savedSfxVolume(),
   musicVolume: savedMusicVolume(),
+  aiKnowledge: savedAiKnowledge(),
   battleMusic: null,
   busy: false,
   cryWarningShown: false,
@@ -332,6 +348,24 @@ function setSfxVolume(volume) {
     localStorage.setItem('tower-sfx-volume', String(state.sfxVolume));
   } catch {
     showToast('Your browser could not save the sound setting.');
+  }
+}
+
+// Highlights the selected mode's description under the Trainer AI setting.
+function showAiKnowledgeHelp() {
+  for (const item of document.querySelectorAll('#ai-knowledge-help [data-mode]')) {
+    item.classList.toggle('is-selected', item.dataset.mode === state.aiKnowledge);
+  }
+}
+
+function setAiKnowledge(value) {
+  state.aiKnowledge = AI_KNOWLEDGE_OPTIONS.includes(value) ? value : 'full';
+  $('#ai-knowledge').value = state.aiKnowledge;
+  showAiKnowledgeHelp();
+  try {
+    localStorage.setItem(AI_KNOWLEDGE_KEY, state.aiKnowledge);
+  } catch {
+    showToast('Your browser could not save the Trainer AI setting.');
   }
 }
 
@@ -4340,7 +4374,8 @@ function startOpponentThinking(battle) {
         resolve(typeof data?.choice === 'string' ? data.choice : null);
       });
       worker.postMessage({
-        token: request.token, snapshot: request.snapshot, settings: request.settings, simVersion: request.simVersion,
+        token: request.token, snapshot: request.snapshot, snapshots: request.snapshots,
+        settings: request.settings, simVersion: request.simVersion,
       });
     })
     : Promise.resolve(null);
@@ -4383,6 +4418,7 @@ async function startBattle() {
         team: isGeneratedTeamFacility(state.facility) ? (state.save.runActive ? state.save.team : []) : state.team,
         facility: state.facility,
         gen: state.gen,
+        aiKnowledge: state.aiKnowledge,
       }),
     });
     startOpponentThinking(battle);
@@ -4490,6 +4526,10 @@ function bindBattleEvents() {
   $('#music-volume-value').value = `${state.musicVolume}%`;
   $('#music-volume-value').textContent = `${state.musicVolume}%`;
   musicVolume.addEventListener('input', () => setMusicVolume(musicVolume.value));
+  const aiKnowledge = $('#ai-knowledge');
+  aiKnowledge.value = state.aiKnowledge;
+  showAiKnowledgeHelp();
+  aiKnowledge.addEventListener('change', () => setAiKnowledge(aiKnowledge.value));
   const leaveDialog = $('#leave-confirmation');
   $('#back-to-team').addEventListener('click', () => {
     leaveDialog.returnValue = '';
