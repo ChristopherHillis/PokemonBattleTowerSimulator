@@ -104,9 +104,12 @@ const TRAINER_GIVEN_NAMES = [
   'Mateo', 'Nadia', 'Oscar', 'Priya', 'Ravi', 'Sana', 'Tomas', 'Valen', 'Willa', 'Yusuf',
 ];
 // The tier a generated player team comes from: the Opponent tier setting in Random Battles and the
-// Classic Tower (where both teams are dealt out); anywhere else the player brings what they like.
-const playerTierFor = (facility, opponentTier) =>
-  (facility === 'randoms' || facility === 'draft' ? opponentTier : 'all');
+// Classic Tower (where both teams are dealt out); in Metronome Tower only LC carries over (both teams
+// are then Little Cup Pokémon). Anywhere else the player brings what they like.
+const playerTierFor = (facility, opponentTier) => {
+  if (facility === 'randoms' || facility === 'draft') return opponentTier;
+  return facility === 'metronome' && opponentTier === 'lc' ? 'lc' : 'all';
+};
 const pickRandom = list => list[Math.floor(Math.random() * list.length)];
 const randomTrainerName = () => `${pickRandom(TRAINER_CLASSES)} ${pickRandom(TRAINER_GIVEN_NAMES)}`;
 const MAX_BODY_BYTES = 100_000;
@@ -734,7 +737,7 @@ async function handleApi(request, response, url) {
 
   if (request.method === 'POST' && url.pathname === '/api/battles') {
     const payload = await readJson(request);
-    const { createOpponentTeam, formatId, opponentTierOrAll, prepareBattleTeam, validateTeam } = payload?.gen === undefined
+    const { createOpponentTeam, formatId, generatedTeamLevel, opponentTierOrAll, prepareBattleTeam, validateTeam } = payload?.gen === undefined
       ? generation
       : generationFor(payload.gen);
     const facility = facilityOrDefault(payload?.facility);
@@ -742,10 +745,16 @@ async function handleApi(request, response, url) {
     // Settings > Opponent tier: the tier the trainer's Pokémon come from. It also picks the player's
     // Pokémon in Random Battles, where both teams are generated; elsewhere the player brings anything.
     const opponentTier = opponentTierOrAll(payload?.opponentTier);
-    const playerTeam = generatedTeamFacility && (!Array.isArray(payload?.team) || payload.team.length === 0)
-      ? createOpponentTeam(facility, playerTierFor(facility, opponentTier))
+    const playerTier = playerTierFor(facility, opponentTier);
+    // Generated-team facilities play at the level of the tier the teams are dealt from: the LC tier is
+    // always level 5, for both sides. A team carried over from the last floor is kept only if it is at
+    // that level; after a change to or from LC mid-run, a fresh team is dealt instead.
+    const playerLevel = generatedTeamFacility ? generatedTeamLevel(facility, playerTier) : levelFor(facility);
+    const carriedTeam = Array.isArray(payload?.team) && payload.team.length > 0 ? payload.team : null;
+    const playerTeam = generatedTeamFacility && !carriedTeam?.every(set => set?.level === playerLevel)
+      ? createOpponentTeam(facility, playerTier)
       : payload?.team;
-    const problem = validateTeam(playerTeam, facility);
+    const problem = validateTeam(playerTeam, facility, { level: playerLevel });
     if (problem) {
       sendJson(response, 400, { error: problem });
       return;
@@ -766,7 +775,8 @@ async function handleApi(request, response, url) {
       battle,
       facility,
       opponentTier,
-      playerTier: playerTierFor(facility, opponentTier),
+      playerTier,
+      playerLevel,
       // Classic Tower: the sets as dealt (before battle formes), so a win can offer them for a swap.
       ...(facility === 'draft' ? { draft: { playerSets: structuredClone(playerTeam), opponentSets: structuredClone(opponentSets) } } : {}),
       aiKnowledge: AI_KNOWLEDGE.includes(payload?.aiKnowledge) ? payload.aiKnowledge : 'full',

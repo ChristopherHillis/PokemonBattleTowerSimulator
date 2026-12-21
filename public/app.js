@@ -3060,7 +3060,11 @@ function getBattleLine(raw, hpChangePercent = null) {
       return event(`Turn ${parts[2]}`, 'log-turn');
     case 'move':
       return event(`${sideActor(parts[2])} used ${parts[3]}!`, '');
-    case 'switch':
+    case 'switch': {
+      const side = String(parts[2] || '').match(/^p([12])[a-z]?:/i)?.[1];
+      const trainer = state.battle?.opponent?.name || 'The opponent';
+      return event(side === '2' ? `${trainer} sent out ${actor(parts[2])}!` : `Go! ${actor(parts[2])}!`);
+    }
     case 'replace':
       return null; // Illusion breaking: Showdown only shows the "-end Illusion" line below
 
@@ -4449,7 +4453,8 @@ function showDraftSwap(offer) {
 function confirmDraftSwap() {
   const { incoming, outgoing } = draftSwap;
   if (draftSwap.done || incoming === null || outgoing === null || draftSwapProblem()) return;
-  const taken = { ...clone(draftSwap.offer[incoming]), name: '', level: levelFor('draft') };
+  // The newcomer plays at the team's level (level 5 when the run was dealt from the LC tier).
+  const taken = { ...clone(draftSwap.offer[incoming]), name: '', level: state.save.team[0]?.level || levelFor('draft') };
   const released = state.save.team[outgoing];
   state.save.team = state.save.team.map((set, index) => (index === outgoing ? taken : set));
   commitSave();
@@ -4585,7 +4590,7 @@ async function startBattle() {
     startOpponentThinking(battle);
     if (isGeneratedTeamFacility(state.facility)) {
       state.team = battle.player.team.map(mon => ({
-        species: mon.species, name: '', level: levelFor(state.facility), item: mon.item,
+        species: mon.species, name: '', level: mon.level || levelFor(state.facility), item: mon.item,
         ability: mon.ability, nature: mon.nature, moves: (mon.moves || []).map(move => move.name), evs: mon.evs || {},
         ivs: mon.ivs || perfectIvs(), shiny: mon.shiny, happiness: 255
       }));

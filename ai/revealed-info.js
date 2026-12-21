@@ -131,7 +131,7 @@ function candidatesFor(entry, generation, speciesId) {
   const cache = entry.setGuesses ||= new Map();
   if (!cache.has(speciesId)) {
     let sets = [];
-    try { sets = generation.candidateSetsFor(speciesId, entry.facility); } catch { sets = []; }
+    try { sets = generation.candidateSetsFor(speciesId, entry.facility, 8, entry.playerLevel); } catch { sets = []; }
     cache.set(speciesId, sets);
   }
   return cache.get(speciesId);
