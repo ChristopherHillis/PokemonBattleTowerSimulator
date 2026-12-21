@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#111a24">
   <title>Battle Tower — Hoenn '03</title>
-  <link rel="stylesheet" href="/styles.css?v=0.6.23">
+  <link rel="stylesheet" href="/styles.css?v=0.6.26">
 </head>
 
 <body>
@@ -43,6 +43,8 @@
             aria-label="Little Cup Tower, level 5">LITTLE CUP</button>
           <button class="facility-tab" data-facility="randoms" type="button"
             aria-label="Randoms Battle Tower, level 100">RANDOMS TOWER</button>
+          <button class="facility-tab" data-facility="draft" type="button"
+            aria-label="Classic Tower, level 100">CLASSIC TOWER</button>
           <button class="facility-tab" data-facility="metronome" type="button"
             aria-label="Metronome Tower, level 100">METRONOME TOWER</button>
         </div>
@@ -301,6 +303,20 @@
               <button id="next-battle" class="primary-button" type="button"><span class="button-label">NEXT
                   CHALLENGER</span><span class="button-arrow">↗</span></button>
             </div>
+            <section id="draft-swap" class="draft-swap" aria-labelledby="draft-swap-title" hidden>
+              <div class="draft-swap-heading"><span class="section-index">SWAP</span><b id="draft-swap-title">Take one
+                  of your opponent's Pokémon?</b><span id="draft-swap-status"></span></div>
+              <div class="draft-swap-columns">
+                <div><span class="draft-swap-label">OPPONENT'S TEAM · TAKE</span>
+                  <div id="draft-offer-list" class="draft-swap-list"></div>
+                </div>
+                <div><span class="draft-swap-label">YOUR TEAM · RELEASE</span>
+                  <div id="draft-team-list" class="draft-swap-list"></div>
+                </div>
+              </div>
+              <button id="draft-swap-confirm" class="primary-button" type="button" disabled><span
+                  class="button-label">SWAP</span><span class="button-arrow">⇄</span></button>
+            </section>
           </div>
         </section>
 
@@ -385,9 +401,10 @@
       </div>
     </dl>
     <label class="settings-control" for="opponent-tier"><span><b>Opponent tier</b><small>Which Pokémon opponents
-          bring (their sets can come from any tier). Your team is only limited in Random Battles; Little Cup
+          bring (their sets can come from any tier). Your team is only limited in Randoms and Classic Tower; Little Cup
           always uses Little Cup Pokémon. Applies from the next battle.</small></span><select id="opponent-tier">
         <option value="all">All</option>
+        <option value="nolegends">All (no legendaries/mythics)</option>
         <option value="ubers">Ubers</option>
         <option value="ou">OU</option>
         <option value="uu">UU</option>
@@ -403,7 +420,7 @@
   <script>window.$ = { easing: {}, fx: { off: false } }; window.Config = { routes: { client: window.location.host } };</script>
   <script src="/vendor/showdown/battle-animations.js"></script>
   <script src="/vendor/showdown/battle-animations-moves.js"></script>
-  <script type="module" src="/app.js?v=0.6.29"></script>
+  <script type="module" src="/app.js?v=0.6.33"></script>
 </body>
 
 </html>

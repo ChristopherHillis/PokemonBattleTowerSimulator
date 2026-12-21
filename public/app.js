@@ -7,7 +7,7 @@ import {
   hiddenPowerTypeOfMove, levelFor, perfectIvs, spriteSources, statFloatLabel, statName, VOLATILE_EFFECTS, isVolatileActive, volatileChange, volatileChip, batonPassVolatiles,
   VOLATILE_IDS, moveDisplayName, MAX_STAT_EV, MAX_TOTAL_EV, BUILDER_EV_TOTAL, gen3Stat, modifiedSpeed, speedRange,
   GENERATION_INFO, generationOrDefault,
-} from './battle-data.js?v=13';
+} from './battle-data.js?v=14';
 
 const TYPE_COLORS = {
   Normal: '#a9a58f', Fire: '#f08c62', Water: '#6caee9', Electric: '#e5c650',
@@ -4309,13 +4309,19 @@ async function changeFacility(facility, { reload = false } = {}) {
   $('.mechanics-note').hidden = generatedTeamFacility;
   $('#team-tab').textContent = facility === 'metronome'
     ? 'METRONOME BATTLE'
-    : facility === 'randoms' ? 'RANDOM BATTLE' : 'TEAM BUILDER';
+    : facility === 'randoms' ? 'RANDOM BATTLE' : facility === 'draft' ? 'CLASSIC BATTLE' : 'TEAM BUILDER';
   $('#team-tab').hidden = generatedTeamFacility;
   if (facility === 'metronome') {
     $('#generated-facility-label').textContent = 'METRONOME TOWER RULES';
     $('#generated-facility-heading').textContent = 'Every Pokémon knows only Metronome.';
     $('#generated-facility-description').textContent =
       'Six unique fully evolved Pokémon at level 100. All have a neutral nature, no EVs, and a Leppa Berry.';
+  } else if (facility === 'draft') {
+    $('#generated-facility-label').textContent = 'CLASSIC TOWER RULES';
+    $('#generated-facility-heading').textContent = 'Start with three random Pokémon. Take one from every trainer you beat.';
+    $('#generated-facility-description').textContent =
+      'You and each opponent get three Pokémon at level 100 from the Opponent tier in Settings. After a win you may ' +
+      'take one of the beaten trainer\'s Pokémon in place of one of yours, and your team carries on through the run.';
   } else {
     $('#generated-facility-label').textContent = 'RANDOM TEAM FORMAT';
     $('#generated-facility-heading').textContent = 'Both sides receive a fresh random team.';
@@ -4342,9 +4348,122 @@ async function changeFacility(facility, { reload = false } = {}) {
   }
 }
 
+// ---- Classic Tower: after a win, swap one of your Pokémon for one of the beaten trainer's -------
+// The server sends the trainer's sets as `draftOffer` with the winning state. A swap replaces the
+// saved team at once (one swap per win); leaving it alone keeps the team as it is.
+const draftSwap = { offer: [], incoming: null, outgoing: null, done: '' };
+
+// Arceus-Fire and Arceus are one Pokémon for the species clause (Gen 4+), as on the server.
+const clauseIdOf = set => {
+  const species = getSpecies(set);
+  return state.gen >= 4 && species?.baseSpecies ? toId(species.baseSpecies) : toId(set?.species);
+};
+
+const DRAFT_STAT_LABELS = { hp: 'HP', atk: 'Atk', def: 'Def', spa: 'SpA', spd: 'SpD', spe: 'Spe' };
+
+// "Adamant (+Atk −SpA)", or just the name for a neutral nature.
+function draftNatureText(natureName) {
+  const name = natureName || 'Serious';
+  const nature = state.dex.natures.find(entry => toId(entry.name) === toId(name));
+  return nature?.plus && nature?.minus
+    ? `${nature.name} (+${DRAFT_STAT_LABELS[nature.plus]} −${DRAFT_STAT_LABELS[nature.minus]})`
+    : name;
+}
+
+// "252 Atk / 252 Spe / 4 HP": the stats with EVs, in the usual stat order.
+function draftEvText(evs) {
+  const parts = STAT_KEYS.filter(stat => Number(evs?.[stat]) > 0).map(stat => `${evs[stat]} ${DRAFT_STAT_LABELS[stat]}`);
+  return parts.length ? parts.join(' / ') : 'No EVs';
+}
+
+function draftCard(set, index, side) {
+  const species = getSpecies(set);
+  const card = document.createElement('button');
+  card.type = 'button';
+  const selected = draftSwap[side === 'offer' ? 'incoming' : 'outgoing'] === index;
+  card.className = `draft-card${selected ? ' selected' : ''}`;
+  card.setAttribute('aria-pressed', String(selected));
+  card.disabled = Boolean(draftSwap.done);
+  const image = document.createElement('img');
+  image.alt = '';
+  setPartySprite(image, { ...(species || { species: set.species }), shiny: set.shiny });
+  const details = document.createElement('div');
+  const heading = document.createElement('span');
+  heading.className = 'draft-card-heading';
+  const name = document.createElement('b'); name.textContent = species?.name || set.species;
+  const types = document.createElement('span');
+  types.className = 'draft-card-types';
+  types.append(...(species?.types || []).map(type => makeTypeChip(type)));
+  heading.append(name, types);
+  const heldItem = document.createElement('span');
+  heldItem.className = 'draft-card-item';
+  if (set.item) {
+    const item = state.dex.items.find(entry => entry.id === toId(set.item)) || { id: toId(set.item), name: set.item };
+    const icon = document.createElement('img');
+    icon.className = 'draft-card-item-icon';
+    icon.alt = '';
+    setItemIcon(icon, item);
+    heldItem.append(icon);
+  }
+  heldItem.append(`${set.item || 'No item'} · ${set.ability}`);
+  const spread = document.createElement('span');
+  spread.textContent = `${draftNatureText(set.nature)} · ${draftEvText(set.evs)}`;
+  const moves = document.createElement('small'); moves.textContent = (set.moves || []).join(' · ');
+  details.append(heading, heldItem, spread, moves);
+  card.append(image, details);
+  card.addEventListener('click', () => {
+    const key = side === 'offer' ? 'incoming' : 'outgoing';
+    draftSwap[key] = draftSwap[key] === index ? null : index;
+    renderDraftSwap();
+  });
+  return card;
+}
+
+// Why the chosen swap cannot be made ('' when it can).
+function draftSwapProblem() {
+  const { incoming, outgoing } = draftSwap;
+  if (incoming === null || outgoing === null) return '';
+  const taken = draftSwap.offer[incoming];
+  const clash = state.save.team.find((set, index) => index !== outgoing && clauseIdOf(set) === clauseIdOf(taken));
+  return clash ? `Your team already has ${getSpecies(clash)?.name || clash.species}.` : '';
+}
+
+function renderDraftSwap() {
+  const panel = $('#draft-swap');
+  panel.hidden = !draftSwap.offer.length;
+  if (panel.hidden) return;
+  $('#draft-offer-list').replaceChildren(...draftSwap.offer.map((set, index) => draftCard(set, index, 'offer')));
+  $('#draft-team-list').replaceChildren(...state.save.team.map((set, index) => draftCard(set, index, 'team')));
+  const problem = draftSwapProblem();
+  $('#draft-swap-status').textContent = draftSwap.done || problem ||
+    'Pick one of theirs to take and one of yours to release, then press Swap. Go to the next floor to keep your team.';
+  $('#draft-swap-confirm').disabled = Boolean(draftSwap.done) || Boolean(problem) ||
+    draftSwap.incoming === null || draftSwap.outgoing === null;
+}
+
+function showDraftSwap(offer) {
+  Object.assign(draftSwap, { offer: Array.isArray(offer) ? clone(offer) : [], incoming: null, outgoing: null, done: '' });
+  renderDraftSwap();
+}
+
+function confirmDraftSwap() {
+  const { incoming, outgoing } = draftSwap;
+  if (draftSwap.done || incoming === null || outgoing === null || draftSwapProblem()) return;
+  const taken = { ...clone(draftSwap.offer[incoming]), name: '', level: levelFor('draft') };
+  const released = state.save.team[outgoing];
+  state.save.team = state.save.team.map((set, index) => (index === outgoing ? taken : set));
+  commitSave();
+  state.team = ensureTeamDefaults(clone(state.save.team));
+  renderRoster();
+  draftSwap.done = `${getSpecies(taken)?.name || taken.species} joined your team in place of ` +
+    `${getSpecies(released)?.name || released.species}.`;
+  renderDraftSwap();
+}
+
 function finishBattle(battle) {
   stopBattleMusic();
   const result = recordBattleResult(battle.winner, battle.player.name, battle.nextPlayerTeam);
+  showDraftSwap(result?.didWin && state.facility === 'draft' ? battle.draftOffer : []);
   const fought = result?.fought ?? state.battleFloor ?? currentFloor();
   $('#floor-number').textContent = String(fought);
   $('#battle-result').hidden = false;
@@ -4479,6 +4598,7 @@ async function startBattle() {
     state.currentLogSide = null;
     $('#battle-turn-message').replaceChildren();
     $('#battle-result').hidden = true;
+    showDraftSwap([]);
     $('#floor-number').textContent = String(currentFloor());
     await renderBattle(battle, true);
   } catch (requestError) {
@@ -4597,6 +4717,7 @@ function bindBattleEvents() {
     if (event.target === leaveDialog) leaveDialog.close();
   });
   $('#next-battle').addEventListener('click', startBattle);
+  $('#draft-swap-confirm').addEventListener('click', confirmDraftSwap);
   bindHoverCards();
   document.querySelectorAll('[data-facility]').forEach(button => button.addEventListener('click', async () => {
     try { await changeFacility(button.dataset.facility); setBuilderView(false); }

@@ -103,8 +103,10 @@ const TRAINER_GIVEN_NAMES = [
   'Bianca', 'Dmitri', 'Elena', 'Felix', 'Greta', 'Hiro', 'Ingrid', 'Jasper', 'Kofi', 'Leila',
   'Mateo', 'Nadia', 'Oscar', 'Priya', 'Ravi', 'Sana', 'Tomas', 'Valen', 'Willa', 'Yusuf',
 ];
-// The tier a generated player team comes from: the Opponent tier setting in Random Battles only.
-const playerTierFor = (facility, opponentTier) => (facility === 'randoms' ? opponentTier : 'all');
+// The tier a generated player team comes from: the Opponent tier setting in Random Battles and the
+// Classic Tower (where both teams are dealt out); anywhere else the player brings what they like.
+const playerTierFor = (facility, opponentTier) =>
+  (facility === 'randoms' || facility === 'draft' ? opponentTier : 'all');
 const pickRandom = list => list[Math.floor(Math.random() * list.length)];
 const randomTrainerName = () => `${pickRandom(TRAINER_CLASSES)} ${pickRandom(TRAINER_GIVEN_NAMES)}`;
 const MAX_BODY_BYTES = 100_000;
@@ -504,6 +506,8 @@ function battleState(entry) {
     ended: battle.ended,
     winner: battle.winner || null,
     nextPlayerTeam: entry.nextPlayerTeam || null,
+    // Classic Tower, after a win: the beaten trainer's sets, one of which may replace one of the player's.
+    draftOffer: entry.draft && entry.nextPlayerTeam ? entry.draft.opponentSets : null,
     log: battle.log.slice(entry.lastLogPosition),
     ai: clientAiRequest(entry),
     player: {
@@ -748,7 +752,8 @@ async function handleApi(request, response, url) {
     }
 
     const id = randomUUID();
-    const opponentTeam = prepareBattleTeam(createOpponentTeam(facility, opponentTier));
+    const opponentSets = createOpponentTeam(facility, opponentTier);
+    const opponentTeam = prepareBattleTeam(opponentSets);
     const trainerName = randomTrainerName();
     const battle = new Battle({
       formatid: formatId,
@@ -761,6 +766,9 @@ async function handleApi(request, response, url) {
       battle,
       facility,
       opponentTier,
+      playerTier: playerTierFor(facility, opponentTier),
+      // Classic Tower: the sets as dealt (before battle formes), so a win can offer them for a swap.
+      ...(facility === 'draft' ? { draft: { playerSets: structuredClone(playerTeam), opponentSets: structuredClone(opponentSets) } } : {}),
       aiKnowledge: AI_KNOWLEDGE.includes(payload?.aiKnowledge) ? payload.aiKnowledge : 'full',
       lastLogPosition: 0,
       revealedOpponentPokemon: new Set(),
@@ -820,8 +828,11 @@ async function handleApi(request, response, url) {
     settleOpponentChoices(entry, answer);
     if (isGeneratedTeamFacility(entry.facility) && entry.battle.ended &&
       entry.battle.winner === entry.battle.p1.name && !entry.nextPlayerTeam) {
-      entry.nextPlayerTeam = generationFor(entry.battle.gen)
-        .createOpponentTeam(entry.facility, playerTierFor(entry.facility, entry.opponentTier));
+      // Classic Tower keeps the player's team (the page then offers the swap); the other generated
+      // facilities deal a fresh one for the next floor.
+      entry.nextPlayerTeam = entry.draft
+        ? entry.draft.playerSets
+        : generationFor(entry.battle.gen).createOpponentTeam(entry.facility, entry.playerTier);
     }
     const state = battleState(entry);
     entry.lastLogPosition = entry.battle.log.length;
@@ -848,6 +859,38 @@ const contentTypes = {
   '.md': 'text/markdown; charset=utf-8',
 };
 
+// Sends a static file with its length and, unless it is a gzipped copy, support for one byte range
+// ("Range: bytes=start-end"). Audio and video need both: without a length and ranges, browsers treat
+// a song as an endless stream that cannot be sought, so looping battle music back to the start fails.
+function sendFile(request, response, contents, headers, { ranges = true } = {}) {
+  const size = contents.length;
+  const range = ranges ? /^bytes=(\d*)-(\d*)$/.exec(request.headers.range || '') : null;
+  if (range && (range[1] || range[2])) {
+    // "bytes=500-" (from 500 on), "bytes=-500" (the last 500), "bytes=0-499".
+    const start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));
+    const end = range[1] && range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
+    if (start >= size || start > end) {
+      response.writeHead(416, { 'Content-Range': `bytes */${size}`, 'Accept-Ranges': 'bytes' });
+      response.end();
+      return;
+    }
+    response.writeHead(206, {
+      ...headers,
+      'Accept-Ranges': 'bytes',
+      'Content-Range': `bytes ${start}-${end}/${size}`,
+      'Content-Length': end - start + 1,
+    });
+    response.end(contents.subarray(start, end + 1));
+    return;
+  }
+  response.writeHead(200, {
+    ...headers,
+    ...(ranges ? { 'Accept-Ranges': 'bytes' } : {}),
+    'Content-Length': size,
+  });
+  response.end(contents);
+}
+
 const server = http.createServer(async (request, response) => {
   try {
     const url = new URL(request.url, 'http://localhost');
@@ -860,12 +903,11 @@ const server = http.createServer(async (request, response) => {
     if (audioMatch) {
       const filename = audioMatch[1];
       const contents = await readFile(path.join(root, 'public', 'audio', filename));
-      response.writeHead(200, {
+      sendFile(request, response, contents, {
         'Content-Type': contentTypes[path.extname(filename).toLowerCase()],
         'Cache-Control': 'public, max-age=31536000, immutable',
         'X-Content-Type-Options': 'nosniff',
       });
-      response.end(contents);
       return;
     }
 
@@ -880,12 +922,11 @@ const server = http.createServer(async (request, response) => {
           : path.join('sprites', 'gen5', animatedSpriteMatch[1], `${animatedSpriteMatch[2]}.gif`);
       const contents = await readFile(path.join(root, 'public', relativePath));
       const extension = path.extname(relativePath);
-      response.writeHead(200, {
+      sendFile(request, response, contents, {
         'Content-Type': contentTypes[extension],
         'Cache-Control': 'public, max-age=31536000, immutable',
         'X-Content-Type-Options': 'nosniff',
       });
-      response.end(contents);
       return;
     }
 
@@ -903,13 +944,12 @@ const server = http.createServer(async (request, response) => {
     const gzipped = acceptsGzip ? await readFile(`${filename}.gz`).catch(() => null) : null;
     const contents = gzipped || await readFile(filename);
     const mutablePageAsset = ['index.html', 'app.js', 'styles.css', 'showdown-animations.js', 'battle-data.js'].includes(relativePath.replaceAll(path.sep, '/'));
-    response.writeHead(200, {
+    sendFile(request, response, contents, {
       'Content-Type': contentTypes[path.extname(filename)],
       'Cache-Control': mutablePageAsset ? 'no-store' : 'public, max-age=31536000, immutable',
       'X-Content-Type-Options': 'nosniff',
       ...(gzipped ? { 'Content-Encoding': 'gzip', Vary: 'Accept-Encoding' } : {}),
-    });
-    response.end(contents);
+    }, { ranges: !gzipped });
   } catch (error) {
     if (response.headersSent) {
       response.destroy(error);

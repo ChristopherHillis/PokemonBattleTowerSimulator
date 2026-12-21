@@ -20,17 +20,23 @@ export const generationOrDefault = value => {
 };
 
 // ---- Facilities ---------------------------------------------------------------------
-export const FACILITIES = ['tower', 'little-cup', 'randoms', 'metronome'];
-export const GENERATED_TEAM_FACILITIES = ['randoms', 'metronome'];
+export const FACILITIES = ['tower', 'little-cup', 'randoms', 'draft', 'metronome'];
+// Facilities whose teams the server deals out (the player never builds one).
+export const GENERATED_TEAM_FACILITIES = ['randoms', 'draft', 'metronome'];
 export const isGeneratedTeamFacility = facility => GENERATED_TEAM_FACILITIES.includes(facility);
 export const FACILITY_INFO = {
     tower: { label: 'Singles', level: 100, dexLabel: 'DEX', startLabel: 'ENTER THE TOWER' },
     'little-cup': { label: 'Little Cup', level: 5, dexLabel: 'LITTLE CUP', startLabel: 'ENTER LITTLE CUP' },
     randoms: { label: 'Randoms', level: 100, dexLabel: 'RANDOMS', startLabel: 'ENTER RANDOMS TOWER' },
+    // Classic Tower (id 'draft'): three random Pokémon each; after a win the player may swap one of theirs for one of
+    // the beaten trainer's, and keeps the team for the rest of the run.
+    draft: { label: 'Classic Tower', level: 100, teamSize: 3, dexLabel: 'CLASSIC', startLabel: 'ENTER CLASSIC TOWER' },
     metronome: { label: 'Metronome Tower', level: 100, dexLabel: 'METRONOME', startLabel: 'ENTER METRONOME TOWER' },
 };
 export const facilityOrDefault = value => (FACILITIES.includes(value) ? value : 'tower');
 export const levelFor = facility => FACILITY_INFO[facilityOrDefault(facility)].level;
+// How many Pokémon a generated team has (six unless the facility says otherwise).
+export const teamSizeFor = facility => FACILITY_INFO[facilityOrDefault(facility)].teamSize || 6;
 // Every level a facility uses (100 for most, 5 for Little Cup); anything else is rejected.
 export const BATTLE_LEVELS = [...new Set(Object.values(FACILITY_INFO).map(info => info.level))];
 

@@ -4,7 +4,7 @@ A browser-based singles Battle Tower simulator powered by Pokémon Showdown's ba
 
 ## Generations
 
-The **GEN 3** / **GEN 4** / **GEN 5** buttons beside the Battle Tower title switch between three separate towers (on narrow phones they show just the number). Generation 3 is the default; the page remembers the last one chosen. Each generation has its own Pokédex, rules, team builder, four team slots, saved runs and local leaderboard for every facility (Singles, Little Cup, Randoms, Metronome), and the switch is only available from the team builder, never during a battle. Generation 3 keeps its original browser save keys; Generation 4 saves under `tower-g4-...` and Generation 5 under `tower-g5-...`.
+The **GEN 3** / **GEN 4** / **GEN 5** buttons beside the Battle Tower title switch between three separate towers (on narrow phones they show just the number). Generation 3 is the default; the page remembers the last one chosen. Each generation has its own Pokédex, rules, team builder, four team slots, saved runs and local leaderboard for every facility (Singles, Little Cup, Randoms, Classic, Metronome), and the switch is only available from the team builder, never during a battle. Generation 3 keeps its original browser save keys; Generation 4 saves under `tower-g4-...` and Generation 5 under `tower-g5-...`.
 
 Generation 4 follows the same flow and formats as Generation 3, with its own data and mechanics from Showdown's `[Gen 4] Custom Game` format:
 

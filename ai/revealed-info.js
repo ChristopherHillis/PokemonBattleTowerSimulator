@@ -170,7 +170,7 @@ function unseenPool(entry, generation) {
   if (!entry.unseenSets?.length) {
     entry.unseenSets = [];
     for (let team = 0; team < 2; team += 1) {
-      try { entry.unseenSets.push(...generation.createOpponentTeam(entry.facility)); } catch { break; }
+      try { entry.unseenSets.push(...generation.createOpponentTeam(entry.facility, entry.playerTier)); } catch { break; }
     }
   }
   return entry.unseenSets;
