@@ -158,8 +158,9 @@ export const VOLATILE_EFFECTS = {
         activate: name => `${name} is confused!`,
     },
     trapped: {
-        // Showdown shows no label for Mean Look / Block trapping (statusTable: trapped: null).
-        chip: null,
+        // Mean Look, Block and Spider Web. Showdown's own statbar shows no label for this; the tower
+        // shows "Blocked", like "Leech Seed" or "Smacked Down", so the player can see why it can't switch.
+        chip: ['Blocked', 'bad'], title: "Can't switch out while the Pokémon that blocked it stays in.",
         float: 'TRAPPED!',
         start: name => `${name} can no longer escape!`,
         end: name => `${name} is no longer trapped.`,
@@ -421,14 +422,16 @@ export function volatileChip(id, value) {
 }
 
 // What Baton Pass hands to the incoming Pokémon: everything except the gen3 simulator's noCopy
-// effects, Transform/Mimic, and the turn/move statuses.
+// effects, Transform/Mimic, and the turn/move statuses. From Gen 5, Mean Look / Block trapping is not
+// passed either (Showdown's gen5 'trapped' is noCopy; in Gens 3-4 it is passed).
 const NOT_BATON_PASSED = new Set([
     'encore', 'torment', 'disable', 'yawn', 'nightmare', 'attract', 'foresight', 'imprison',
     'flashfire', 'stockpile', 'transform', 'mimic', 'mustrecharge', 'slowstart', 'miracleeye',
 ]);
-export function batonPassVolatiles(volatiles = {}) {
+export function batonPassVolatiles(volatiles = {}, gen = 3) {
     return Object.fromEntries(Object.entries(volatiles).filter(([id, value]) =>
-        isVolatileActive(value) && !NOT_BATON_PASSED.has(id) && !VOLATILE_EFFECTS[id]?.kind));
+        isVolatileActive(value) && !NOT_BATON_PASSED.has(id) && !VOLATILE_EFFECTS[id]?.kind &&
+        !(gen >= 5 && id === 'trapped')));
 }
 
 const PARTIAL_TRAP_MOVES = new Set(['bind', 'clamp', 'firespin', 'magmastorm', 'sandtomb', 'whirlpool', 'wrap']);

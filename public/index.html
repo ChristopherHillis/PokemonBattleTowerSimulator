@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#111a24">
   <title>Battle Tower — Hoenn '03</title>
-  <link rel="stylesheet" href="/styles.css?v=0.6.26">
+  <link rel="stylesheet" href="/styles.css?v=0.6.27">
 </head>
 
 <body>
@@ -210,9 +210,29 @@
       <div class="builder-bottom">
         <div class="mechanics-note"><span class="note-icon">i</span><span><b>AUTHENTIC BATTLES</b> Powered by Pokémon
             Showdown’s battle engine. Species availability follows the selected facility.</span></div>
-        <button id="start-battle" class="primary-button" type="button">
-          <span class="button-label">ENTER THE TOWER</span><span class="button-arrow">↗</span>
-        </button>
+        <div class="start-controls">
+          <!-- The tier the opponents' Pokémon come from (and yours in Randoms and Classic Tower, and with LC
+               in Metronome Tower). Little Cup always uses Little Cup Pokémon, so it is hidden there. -->
+          <label id="opponent-tier-control" class="tier-control" for="opponent-tier"
+            title="Which Pokémon opponents bring (their sets can come from any tier). Your team is only limited in Randoms and Classic Tower, and by LC in Metronome Tower; LC makes both teams level 5. Saved in this browser.">
+            <span>POKÉMON TIER</span>
+            <select id="opponent-tier" class="select-control">
+              <option value="all">All</option>
+              <option value="nolegends">All (no legendaries/mythics)</option>
+              <option value="ubers">Ubers</option>
+              <option value="ou">OU</option>
+              <option value="uu">UU</option>
+              <option value="ru">RU</option>
+              <option value="nu">NU</option>
+              <option value="pu">PU</option>
+              <option value="zu">ZU</option>
+              <option value="lc">LC</option>
+            </select>
+          </label>
+          <button id="start-battle" class="primary-button" type="button">
+            <span class="button-label">ENTER THE TOWER</span><span class="button-arrow">↗</span>
+          </button>
+        </div>
       </div>
       <div id="builder-error" class="inline-error" role="alert" hidden></div>
     </section>
@@ -400,28 +420,13 @@
           Pokémon can catch it off guard.</dd>
       </div>
     </dl>
-    <label class="settings-control" for="opponent-tier"><span><b>Opponent tier</b><small>Which Pokémon opponents
-          bring (their sets can come from any tier). Your team is only limited in Randoms and Classic Tower (and by LC in Metronome Tower, where LC makes both
-          teams level 5); Little Cup
-          always uses Little Cup Pokémon. Applies from the next battle.</small></span><select id="opponent-tier">
-        <option value="all">All</option>
-        <option value="nolegends">All (no legendaries/mythics)</option>
-        <option value="ubers">Ubers</option>
-        <option value="ou">OU</option>
-        <option value="uu">UU</option>
-        <option value="ru">RU</option>
-        <option value="nu">NU</option>
-        <option value="pu">PU</option>
-        <option value="zu">ZU</option>
-        <option value="lc">LC</option>
-      </select></label>
     <p class="settings-note">Changes are saved in this browser.</p>
   </dialog>
   <div id="toast" class="toast" role="status" hidden></div>
   <script>window.$ = { easing: {}, fx: { off: false } }; window.Config = { routes: { client: window.location.host } };</script>
   <script src="/vendor/showdown/battle-animations.js"></script>
   <script src="/vendor/showdown/battle-animations-moves.js"></script>
-  <script type="module" src="/app.js?v=0.6.34"></script>
+  <script type="module" src="/app.js?v=0.6.37"></script>
 </body>
 
 </html>

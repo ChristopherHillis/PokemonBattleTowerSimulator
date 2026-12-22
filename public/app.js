@@ -7,7 +7,7 @@ import {
   hiddenPowerTypeOfMove, levelFor, perfectIvs, spriteSources, statFloatLabel, statName, VOLATILE_EFFECTS, isVolatileActive, volatileChange, volatileChip, batonPassVolatiles,
   VOLATILE_IDS, moveDisplayName, MAX_STAT_EV, MAX_TOTAL_EV, BUILDER_EV_TOTAL, gen3Stat, modifiedSpeed, speedRange,
   GENERATION_INFO, generationOrDefault,
-} from './battle-data.js?v=14';
+} from './battle-data.js?v=15';
 
 const TYPE_COLORS = {
   Normal: '#a9a58f', Fire: '#f08c62', Water: '#6caee9', Electric: '#e5c650',
@@ -131,7 +131,8 @@ function savedAiKnowledge() {
   }
 }
 
-// Which tier the trainer's Pokémon come from (Settings > Opponent tier), sent with each new battle.
+// Which tier the trainer's Pokémon come from (the Pokémon tier choice beside the start button), sent
+// with each new battle.
 // It never limits the player's own team, except in Random Battles where both teams are generated.
 // Each generation lists the tiers it has (/api/dex's opponentTiers); a saved tier the current
 // generation lacks (Gen 4 has no RU) is sent as 'all'.
@@ -406,7 +407,7 @@ function setOpponentTier(value) {
   try {
     localStorage.setItem(OPPONENT_TIER_KEY, state.opponentTier);
   } catch {
-    showToast('Your browser could not save the Opponent tier setting.');
+    showToast('Your browser could not save the Pokémon tier choice.');
   }
 }
 
@@ -3363,6 +3364,29 @@ const CANT_MOVE_FLASHES = {
       { filter: SPRITE_SHADOW, translate: '0 0' },
     ],
   },
+  // Confusion: the "is confused!" check sways the Pokémon side to side under a pink tint, the way
+  // paralysis, freeze and sleep get their own flash. Hitting itself adds a white jolt.
+  confusion: {
+    duration: 1000,
+    frames: [
+      { filter: SPRITE_SHADOW, translate: '0 0' },
+      { filter: `${SPRITE_SHADOW} sepia(.5) saturate(2.6) hue-rotate(270deg) drop-shadow(0 0 9px #f39bff)`, translate: '-6px 0', offset: 0.15 },
+      { filter: `${SPRITE_SHADOW} sepia(.5) saturate(2.6) hue-rotate(270deg) drop-shadow(0 0 9px #f39bff)`, translate: '6px 0', offset: 0.35 },
+      { filter: `${SPRITE_SHADOW} sepia(.5) saturate(2.6) hue-rotate(270deg) drop-shadow(0 0 9px #f39bff)`, translate: '-5px 0', offset: 0.55 },
+      { filter: `${SPRITE_SHADOW} sepia(.4) saturate(2) hue-rotate(270deg) drop-shadow(0 0 6px #f39bff)`, translate: '4px 0', offset: 0.75 },
+      { filter: SPRITE_SHADOW, translate: '0 0' },
+    ],
+  },
+  confusedselfhit: {
+    duration: 600,
+    frames: [
+      { filter: SPRITE_SHADOW, translate: '0 0' },
+      { filter: `${SPRITE_SHADOW} brightness(1.9) drop-shadow(0 0 8px rgba(255,255,255,.9))`, translate: 'var(--flinch-back) 2px', offset: 0.2 },
+      { filter: SPRITE_SHADOW, translate: '0 0', offset: 0.45 },
+      { filter: `${SPRITE_SHADOW} brightness(1.5)`, translate: 'calc(var(--flinch-back) / 2) 0', offset: 0.6 },
+      { filter: SPRITE_SHADOW, translate: '0 0' },
+    ],
+  },
   flinch: {
     duration: 650,
     frames: [
@@ -3883,6 +3907,22 @@ async function appendBattleLogEvents(lines, battle, transitions, previousBattle,
         visualBeat = Math.max(visualBeat, Math.max(animationMs, flashMs) + CANT_MOVE_HOLD_MS, CANT_MOVE_MIN_MS);
       }
     }
+    // Confusion pauses like paralysis, freeze and sleep: every "is confused!" check plays Showdown's
+    // confusion animation with a sway, then holds about a second before the Pokémon acts (or hurts
+    // itself). Hitting itself plays Showdown's self-hit animation before the damage lands.
+    if (command === '-activate' && sidePrefix && effectId(parts[3]) === 'confusion') {
+      const stack = stackBySide.get(sidePrefix) || 0;
+      showFloatingBattleText(sidePrefix, 'CONFUSED!', 'float-cant', stack);
+      stackBySide.set(sidePrefix, stack + 1);
+      const animationMs = playShowdownStatus('confused', sidePrefix);
+      playCantMoveFlash(sidePrefix, 'confusion');
+      visualBeat = Math.max(visualBeat, Math.max(animationMs, CANT_MOVE_FLASHES.confusion.duration) + CANT_MOVE_HOLD_MS, CANT_MOVE_MIN_MS);
+    }
+    if (command === '-damage' && sidePrefix && parts.some(part => /^\[from\]\s*confusion$/i.test(part))) {
+      const animationMs = playShowdownStatus('confusedselfhit', sidePrefix);
+      playCantMoveFlash(sidePrefix, 'confusedselfhit');
+      visualBeat = Math.max(visualBeat, Math.max(animationMs, CANT_MOVE_FLASHES.confusedselfhit.duration) + CANT_MOVE_HOLD_MS);
+    }
     if (command === '-crit' && sidePrefix) {
       const stack = stackBySide.get(sidePrefix) || 0;
       showFloatingBattleText(sidePrefix, 'CRITICAL HIT!', 'float-critical', stack);
@@ -3939,7 +3979,7 @@ async function appendBattleLogEvents(lines, battle, transitions, previousBattle,
         lastMoveBySide.delete(sidePrefix);
         visual = visualCopy(entrant);
         visual.boosts = batonPassed ? { ...(outgoing?.boosts || {}) } : {};
-        visual.volatiles = batonPassed ? batonPassVolatiles(outgoing?.volatiles) : {};
+        visual.volatiles = batonPassed ? batonPassVolatiles(outgoing?.volatiles, state.gen) : {};
         const currentHp = parseHpCondition(parts[4]);
         if (currentHp) {
           visual.hp = currentHp.hp;
@@ -3971,7 +4011,7 @@ async function appendBattleLogEvents(lines, battle, transitions, previousBattle,
       await wait(Math.max(MOVE_MIN_WAIT_MS, Math.min(MOVE_ANIMATION_MAX_WAIT_MS, moveAnimationMs + MOVE_ANIMATION_PADDING_MS)));
       if (asideSide) setSubstituteAside(asideSide, false);
     }
-    else if (command === '-damage' || command === '-heal' || command === '-sethp') await wait(480);
+    else if (command === '-damage' || command === '-heal' || command === '-sethp') await wait(Math.max(480, visualBeat));
     else if (visualBeat) await wait(visualBeat);
     else if (event && state.currentLogSide && !/^Turn \d+$/.test(event.text)) await wait(180);
   }
@@ -4308,6 +4348,8 @@ async function changeFacility(facility, { reload = false } = {}) {
   $('#floor-number').textContent = String(currentFloor());
   applyFacilityLabels(facility);
   const generatedTeamFacility = isGeneratedTeamFacility(facility);
+  // Little Cup always uses Little Cup Pokémon, so the tier choice beside the start button is hidden there.
+  $('#opponent-tier-control').hidden = facility === 'little-cup';
   document.querySelector('.builder-grid').hidden = generatedTeamFacility;
   $('#random-facility-note').hidden = !generatedTeamFacility;
   $('.mechanics-note').hidden = generatedTeamFacility;
@@ -4324,7 +4366,7 @@ async function changeFacility(facility, { reload = false } = {}) {
     $('#generated-facility-label').textContent = 'CLASSIC TOWER RULES';
     $('#generated-facility-heading').textContent = 'Start with three random Pokémon. Take one from every trainer you beat.';
     $('#generated-facility-description').textContent =
-      'You and each opponent get three Pokémon at level 100 from the Opponent tier in Settings. After a win you may ' +
+      'You and each opponent get three Pokémon at level 100 from the Pokémon tier chosen below. After a win you may ' +
       'take one of the beaten trainer\'s Pokémon in place of one of yours, and your team carries on through the run.';
   } else {
     $('#generated-facility-label').textContent = 'RANDOM TEAM FORMAT';
