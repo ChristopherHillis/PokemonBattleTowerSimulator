@@ -2635,10 +2635,12 @@ function pokemonHoverContent(pokemon, { opponent = false } = {}) {
   const moves = hoverSection(opponent ? 'REVEALED MOVES' : 'MOVES');
   const list = Array.isArray(pokemon.moves) ? pokemon.moves : [];
   if (!list.length) moves.append(makeEl('div', 'hc-empty', opponent ? 'No moves revealed yet' : 'Move details unavailable'));
+  // PP left beside each move, for the opponent's revealed moves too (the server sends them once used).
   for (const move of list) {
-    const row = makeEl('div', `hc-row hc-move${!opponent && move.pp === 0 ? ' hc-move-empty' : ''}`);
+    const hasPp = Number.isFinite(move.pp) && Number.isFinite(move.maxpp);
+    const row = makeEl('div', `hc-row hc-move${hasPp && move.pp === 0 ? ' hc-move-empty' : ''}`);
     row.append(makeEl('span', '', moveDisplayName(move)));
-    if (!opponent) row.append(makeEl('span', 'hc-pp', `${move.pp}/${move.maxpp} PP`));
+    if (hasPp) row.append(makeEl('span', 'hc-pp', `${move.pp}/${move.maxpp} PP`));
     moves.append(row);
   }
   // Showdown's hint: one Pokémon cannot know more than four moves.
@@ -3094,6 +3096,9 @@ function getBattleLine(raw, hpChangePercent = null) {
       if (parts[3] === 'frz') return event(`${actor(parts[2])} was frozen solid!`);
       return event(`${actor(parts[2])} was ${statusText}!`);
     case '-curestatus':
+      if (parts.some(part => /^\[from\]\s*ability:\s*natural ?cure$/i.test(part))) {
+        return event(`${actor(parts[2])}'s Natural Cure cured its ${statusName(parts[3]).toLowerCase()}!`, 'log-heal');
+      }
       return event(`${actor(parts[2])} was cured of ${statusName(parts[3]).toLowerCase()}!`, 'log-heal');
     case '-cureteam':
       return event(`${actor(parts[2])}'s team was cured of its status conditions!`, 'log-heal');
@@ -3133,6 +3138,9 @@ function getBattleLine(raw, hpChangePercent = null) {
     case '-item':
       return event(`${actor(parts[2])} obtained ${parts[3]}!`);
     case '-enditem':
+      if (/^\[from\]\s*move:\s*knock ?off$/i.test(source || '')) {
+        return event(`${ofActor || 'The opponent'} knocked off ${actor(parts[2])}'s ${parts[3]}!`);
+      }
       return event(`${actor(parts[2])}'s ${parts[3]} was used up!`);
     case '-ability':
       return event(`${actor(parts[2])}'s ${parts[3]} activated!`);
@@ -3324,6 +3332,9 @@ const MOVE_MIN_WAIT_MS = 720;
 // A Pokémon that flinched, was fully paralyzed, is frozen or is asleep: its animation plays, then the
 // battle holds so the player sees it happen before the next action (about a second in all).
 const CANT_MOVE_PROCS = new Set(['flinch', 'par', 'frz', 'slp']);
+// Float text when a status condition lands, and the shortest pause for it.
+const STATUS_FLOATS = { brn: 'BURNED!', psn: 'POISONED!', tox: 'BADLY POISONED!', par: 'PARALYZED!', slp: 'FELL ASLEEP!', frz: 'FROZEN!' };
+const STATUS_MIN_MS = 900;
 const CANT_MOVE_HOLD_MS = 350;
 const CANT_MOVE_MIN_MS = 1000;
 // Showdown's own status animations are faint (a 20%-opacity spark, a 1px shake), so a tinted flash
@@ -3396,7 +3407,125 @@ const CANT_MOVE_FLASHES = {
       { filter: SPRITE_SHADOW, translate: '0 0' },
     ],
   },
+  // Burn and poison: when the status lands and each time it hurts at the end of the turn.
+  brn: {
+    duration: 800,
+    frames: [
+      { filter: SPRITE_SHADOW, translate: '0 0' },
+      { filter: `${SPRITE_SHADOW} sepia(.8) saturate(4) hue-rotate(-25deg) brightness(1.2) drop-shadow(0 0 10px #ff7a3d)`, translate: '0 -2px', offset: 0.2 },
+      { filter: SPRITE_SHADOW, translate: '0 0', offset: 0.42 },
+      { filter: `${SPRITE_SHADOW} sepia(.7) saturate(3.5) hue-rotate(-25deg) brightness(1.15) drop-shadow(0 0 8px #ff7a3d)`, translate: '0 -1px', offset: 0.62 },
+      { filter: SPRITE_SHADOW, translate: '0 0' },
+    ],
+  },
+  psn: {
+    duration: 800,
+    frames: [
+      { filter: SPRITE_SHADOW, translate: '0 0' },
+      { filter: `${SPRITE_SHADOW} sepia(.6) saturate(3) hue-rotate(230deg) brightness(.95) drop-shadow(0 0 9px #c66bff)`, translate: '-2px 1px', offset: 0.22 },
+      { filter: SPRITE_SHADOW, translate: '2px 0', offset: 0.44 },
+      { filter: `${SPRITE_SHADOW} sepia(.5) saturate(2.6) hue-rotate(230deg) drop-shadow(0 0 7px #c66bff)`, translate: '-1px 1px', offset: 0.64 },
+      { filter: SPRITE_SHADOW, translate: '0 0' },
+    ],
+  },
+  // Eating a berry: a little hop and a green glow as it takes effect.
+  eat: {
+    duration: 900,
+    frames: [
+      { filter: SPRITE_SHADOW, translate: '0 0', offset: 0 },
+      { filter: SPRITE_SHADOW, translate: '0 0', offset: 0.45 },
+      { filter: `${SPRITE_SHADOW} brightness(1.25) drop-shadow(0 0 10px #a6ff7a)`, translate: '0 -6px', offset: 0.6 },
+      { filter: `${SPRITE_SHADOW} brightness(1.15) drop-shadow(0 0 8px #a6ff7a)`, translate: '0 0', offset: 0.75 },
+      { filter: SPRITE_SHADOW, translate: '0 0' },
+    ],
+  },
+  // Natural Cure: as the Pokémon is recalled, a soft green-white shimmer washes its status away.
+  naturalcure: {
+    duration: 900,
+    frames: [
+      { filter: SPRITE_SHADOW, translate: '0 0' },
+      { filter: `${SPRITE_SHADOW} brightness(1.5) saturate(.6) drop-shadow(0 0 12px #c8ffd8)`, translate: '0 -4px', offset: 0.3 },
+      { filter: `${SPRITE_SHADOW} brightness(1.2) drop-shadow(0 0 8px #7dffa8)`, translate: '0 0', offset: 0.6 },
+      { filter: SPRITE_SHADOW, translate: '0 0' },
+    ],
+  },
+  // Using up any other item (Focus Sash, Power Herb, a Gem...): a bright pulse as it triggers.
+  useitem: {
+    duration: 800,
+    frames: [
+      { filter: SPRITE_SHADOW, offset: 0 },
+      { filter: SPRITE_SHADOW, offset: 0.4 },
+      { filter: `${SPRITE_SHADOW} brightness(1.6) drop-shadow(0 0 12px #ffe7a0)`, offset: 0.55 },
+      { filter: SPRITE_SHADOW },
+    ],
+  },
+  // Infatuation: the check before acting bobs the Pokémon under a pink glow.
+  attract: {
+    duration: 1000,
+    frames: [
+      { filter: SPRITE_SHADOW, translate: '0 0' },
+      { filter: `${SPRITE_SHADOW} sepia(.4) saturate(2.4) hue-rotate(300deg) brightness(1.15) drop-shadow(0 0 10px #ff8ccf)`, translate: '0 -5px', offset: 0.2 },
+      { filter: `${SPRITE_SHADOW} sepia(.4) saturate(2.4) hue-rotate(300deg) brightness(1.15) drop-shadow(0 0 10px #ff8ccf)`, translate: '0 0', offset: 0.4 },
+      { filter: `${SPRITE_SHADOW} sepia(.35) saturate(2) hue-rotate(300deg) drop-shadow(0 0 8px #ff8ccf)`, translate: '0 -4px', offset: 0.6 },
+      { filter: SPRITE_SHADOW, translate: '0 0' },
+    ],
+  },
+  // Curse's damage at the end of each turn: a dark shudder.
+  cursed: {
+    duration: 800,
+    frames: [
+      { filter: SPRITE_SHADOW, translate: '0 0' },
+      { filter: `${SPRITE_SHADOW} brightness(.55) saturate(.6) drop-shadow(0 0 10px #7b3fb8)`, translate: '-3px 0', offset: 0.2 },
+      { filter: `${SPRITE_SHADOW} brightness(.6) saturate(.6) drop-shadow(0 0 9px #7b3fb8)`, translate: '3px 0', offset: 0.4 },
+      { filter: `${SPRITE_SHADOW} brightness(.7) drop-shadow(0 0 6px #7b3fb8)`, translate: '-2px 0', offset: 0.6 },
+      { filter: SPRITE_SHADOW, translate: '0 0' },
+    ],
+  },
 };
+CANT_MOVE_FLASHES.tox = CANT_MOVE_FLASHES.psn;
+
+// ---- Item consumption --------------------------------------------------------------------------
+// When a held item is used up, its icon appears over the Pokémon with its name and the battle holds
+// until it has played, as for status conditions and confusion:
+//   eat: a berry hops up, then drops into the Pokémon (Sitrus, Lum, pinch berries...).
+//   use: any other item bursts (Focus Sash, Power Herb, White Herb, Gems, Air Balloon...).
+// Items taken by another Pokémon's move (Knock Off, Thief, Trick, Bug Bite...) are not consumption.
+const ITEM_POP_MS = { eat: 950, use: 850, lose: 800 };
+const ITEM_HOLD_MS = 250;
+
+function itemFromName(name) {
+  const id = toId(name);
+  return state.dex?.items?.find(item => item.id === id) || { id, name: String(name || '') };
+}
+
+function showItemPop(side, itemName, mode) {
+  const sprite = $(`#${side}-sprite`);
+  if (!sprite || sprite.hidden || !itemName) return 0;
+  const spriteRect = sprite.getBoundingClientRect();
+  const arenaRect = $('#arena').getBoundingClientRect();
+  const pop = document.createElement('span');
+  pop.className = `item-pop item-pop-${mode} item-pop-${side}`;
+  const icon = document.createElement('img');
+  icon.alt = '';
+  setItemIcon(icon, itemFromName(itemName));
+  pop.append(icon);
+  pop.style.left = `${spriteRect.left - arenaRect.left + spriteRect.width / 2}px`;
+  pop.style.top = `${spriteRect.top - arenaRect.top + spriteRect.height * 0.15}px`;
+  const duration = ITEM_POP_MS[mode];
+  pop.style.setProperty('--item-pop-ms', `${duration}ms`);
+  $('#battle-float-layer').append(pop);
+  setTimeout(() => pop.remove(), duration + 60);
+  return duration;
+}
+
+// 'eat' or 'use' when a "-enditem" line is the holder consuming its item; null when another
+// Pokémon's move took it, or the line is silent.
+function itemConsumption(parts) {
+  if (parts.includes('[silent]')) return null;
+  const from = parts.find(part => part.startsWith('[from]')) || '';
+  if (/stealeat|knock ?off|thief|covet|trick|switcheroo|fling|bug ?bite|pluck|incinerate/i.test(from)) return null;
+  return parts.includes('[eat]') ? 'eat' : 'use';
+}
 
 function playCantMoveFlash(side, status) {
   const sprite = document.querySelector(`#${side}-sprite`);
@@ -3891,6 +4020,7 @@ async function appendBattleLogEvents(lines, battle, transitions, previousBattle,
           par: 'PARALYZED!',
           confusion: 'CONFUSED!',
           recharge: 'RECHARGING!',
+          Attract: 'IMMOBILIZED!',
         })[parts[3]] || VOLATILE_EFFECTS[effectId(parts[3])]?.float || "CAN'T MOVE!",
       };
       const className = command === 'miss' || command === '-miss' ? 'float-miss' : command === 'cant' ? 'float-cant' : 'float-fail';
@@ -3922,6 +4052,70 @@ async function appendBattleLogEvents(lines, battle, transitions, previousBattle,
       const animationMs = playShowdownStatus('confusedselfhit', sidePrefix);
       playCantMoveFlash(sidePrefix, 'confusedselfhit');
       visualBeat = Math.max(visualBeat, Math.max(animationMs, CANT_MOVE_FLASHES.confusedselfhit.duration) + CANT_MOVE_HOLD_MS);
+    }
+    // Status conditions pause like confusion: Showdown's status animation and a matching flash when
+    // one lands, and again when burn or poison hurts at the end of the turn.
+    if (command === '-status' && sidePrefix && !parts.includes('[silent]') && STATUS_FLOATS[parts[3]]) {
+      const status = parts[3];
+      const stack = stackBySide.get(sidePrefix) || 0;
+      showFloatingBattleText(sidePrefix, STATUS_FLOATS[status], `float-status-${status}`, stack);
+      stackBySide.set(sidePrefix, stack + 1);
+      const animationMs = playShowdownStatus(status === 'tox' ? 'psn' : status, sidePrefix);
+      playCantMoveFlash(sidePrefix, status);
+      visualBeat = Math.max(visualBeat, Math.max(animationMs, CANT_MOVE_FLASHES[status]?.duration || 0) + CANT_MOVE_HOLD_MS, STATUS_MIN_MS);
+    }
+    if (command === '-damage' && sidePrefix) {
+      const residual = parts.find(part => /^\[from\]\s*(brn|psn|tox)$/i.test(part))?.replace(/^\[from\]\s*/i, '').toLowerCase();
+      if (residual) {
+        const animationMs = playShowdownStatus(residual === 'tox' ? 'psn' : residual, sidePrefix);
+        playCantMoveFlash(sidePrefix, residual);
+        visualBeat = Math.max(visualBeat, Math.max(animationMs, CANT_MOVE_FLASHES[residual].duration) + CANT_MOVE_HOLD_MS);
+      }
+    }
+    // Natural Cure (Showdown sends it silently as the Pokémon switches out): the ability banner and
+    // "STATUS CURED" with a shimmer, then a short hold before the recall.
+    if (command === '-curestatus' && sidePrefix && parts.some(part => /^\[from\]\s*ability:\s*natural ?cure$/i.test(part))) {
+      const stack = stackBySide.get(sidePrefix) || 0;
+      showFloatingBattleText(sidePrefix, 'NATURAL CURE!', 'float-ability', stack);
+      showFloatingBattleText(sidePrefix, 'STATUS CURED', 'float-healing', stack + 2); // a full row above, no overlap
+      stackBySide.set(sidePrefix, stack + 3);
+      playCantMoveFlash(sidePrefix, 'naturalcure');
+      visualBeat = Math.max(visualBeat, CANT_MOVE_FLASHES.naturalcure.duration + CANT_MOVE_HOLD_MS);
+    }
+    // Item consumption: the item plays out before the next action (showItemPop).
+    if (command === '-enditem' && sidePrefix) {
+      const mode = itemConsumption(parts);
+      if (mode) {
+        const ms = showItemPop(sidePrefix, parts[3], mode);
+        const stack = stackBySide.get(sidePrefix) || 0;
+        showFloatingBattleText(sidePrefix, `${String(parts[3]).toUpperCase()}!`, 'float-item', stack);
+        stackBySide.set(sidePrefix, stack + 1);
+        playCantMoveFlash(sidePrefix, mode === 'eat' ? 'eat' : 'useitem');
+        if (ms) visualBeat = Math.max(visualBeat, ms + ITEM_HOLD_MS);
+      } else if (parts.some(part => /^\[from\]\s*move:\s*knock ?off$/i.test(part))) {
+        // Knock Off: after Showdown's Knock Off animation, the item spins away off the field.
+        const ms = showItemPop(sidePrefix, parts[3], 'lose');
+        const stack = stackBySide.get(sidePrefix) || 0;
+        showFloatingBattleText(sidePrefix, 'KNOCKED OFF!', 'float-fail', stack);
+        stackBySide.set(sidePrefix, stack + 1);
+        if (ms) visualBeat = Math.max(visualBeat, ms + ITEM_HOLD_MS);
+      }
+    }
+    // Infatuation pauses like confusion: every check before acting plays Showdown's heart animation
+    // with a pink bob, then holds before the Pokémon acts (or is immobilized by love).
+    if (command === '-activate' && sidePrefix && effectId(parts[3]) === 'attract') {
+      const stack = stackBySide.get(sidePrefix) || 0;
+      showFloatingBattleText(sidePrefix, 'INFATUATED!', 'float-cant', stack);
+      stackBySide.set(sidePrefix, stack + 1);
+      const animationMs = playShowdownStatus('attracted', sidePrefix);
+      playCantMoveFlash(sidePrefix, 'attract');
+      visualBeat = Math.max(visualBeat, Math.max(animationMs, CANT_MOVE_FLASHES.attract.duration) + CANT_MOVE_HOLD_MS, CANT_MOVE_MIN_MS);
+    }
+    // Curse's end-of-turn damage: Showdown's curse animation and a dark shudder before the next line.
+    if (command === '-damage' && sidePrefix && parts.some(part => /^\[from\]\s*(move:\s*)?curse$/i.test(part))) {
+      const animationMs = playShowdownStatus('cursed', sidePrefix);
+      playCantMoveFlash(sidePrefix, 'cursed');
+      visualBeat = Math.max(visualBeat, Math.max(animationMs, CANT_MOVE_FLASHES.cursed.duration) + CANT_MOVE_HOLD_MS);
     }
     if (command === '-crit' && sidePrefix) {
       const stack = stackBySide.get(sidePrefix) || 0;

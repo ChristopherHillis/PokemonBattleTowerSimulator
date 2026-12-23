@@ -595,8 +595,27 @@ h1 em { color: var(--acid); font-weight: 500; font-style: normal; }
 .float-charge { border: 1px solid rgba(159,206,255,.75); background: #344f76; color: #e0eeff; }
 .float-ability { border: 1px solid rgba(196,238,118,.8); background: linear-gradient(110deg, #344d35, #536b3b); color: #efffd0; box-shadow: 0 0 12px rgba(196,238,118,.35); letter-spacing: .06em; }
 .float-cant { border: 1px solid rgba(192,180,212,.7); background: #4a4059; color: #eee1ff; }
+/* Status conditions landing (colours match the HP bar's status badges) and items being used up. */
+.float-status-brn { background: #b83b32; }
+.float-status-psn, .float-status-tox { background: #7d40a3; }
+.float-status-par { background: #9b7915; }
+.float-status-slp { background: #596a78; }
+.float-status-frz { background: #287caa; }
+.float-item { border: 1px solid rgba(255,214,140,.8); background: linear-gradient(110deg, #6b4a1f, #8a6326); color: #fff1cf; box-shadow: 0 0 10px rgba(255,205,120,.35); }
+/* The used-up item's icon over the Pokémon (showItemPop in app.js). */
+.item-pop { position: absolute; z-index: 8; display: grid; place-items: center; width: 40px; height: 40px; margin: -20px 0 0 -20px; border: 1px solid rgba(255,226,160,.85); border-radius: 50%; background: radial-gradient(circle at 40% 35%, rgba(255,247,220,.95), rgba(231,196,120,.92) 70%); box-shadow: 0 0 14px rgba(255,220,140,.7), 0 3px 8px rgba(0,0,0,.45); pointer-events: none; animation-duration: var(--item-pop-ms, 900ms); animation-fill-mode: forwards; animation-timing-function: ease-out; }
+.item-pop img { width: 28px; height: 28px; object-fit: contain; image-rendering: pixelated; }
+.item-pop-eat { animation-name: item-pop-eat; }
+.item-pop-use { animation-name: item-pop-use; }
+.item-pop-lose { animation-name: item-pop-lose; }
+.item-pop-lose.item-pop-player { --item-fly: -90px; }
+.item-pop-lose.item-pop-opponent { --item-fly: 90px; }
+@keyframes item-pop-lose { 0% { opacity: 0; transform: translate(0, 0) scale(.5); } 25% { opacity: 1; transform: translate(0, -24px) scale(1.1) rotate(0); } 100% { opacity: 0; transform: translate(var(--item-fly, 90px), -70px) scale(.8) rotate(300deg); } }
+@keyframes item-pop-eat { 0% { opacity: 0; transform: translateY(14px) scale(.4); } 22% { opacity: 1; transform: translateY(-26px) scale(1.15); } 45% { transform: translateY(-30px) scale(1); } 70% { opacity: 1; transform: translateY(18px) scale(.7); } 100% { opacity: 0; transform: translateY(34px) scale(.2); } }
+@keyframes item-pop-use { 0% { opacity: 0; transform: translateY(10px) scale(.4); } 25% { opacity: 1; transform: translateY(-24px) scale(1.15); } 55% { opacity: 1; transform: translateY(-26px) scale(1); filter: brightness(1); } 75% { opacity: .9; transform: translateY(-26px) scale(1.5); filter: brightness(2.2); } 100% { opacity: 0; transform: translateY(-26px) scale(2); filter: brightness(2.5); } }
 @keyframes float-hp-change { 0% { opacity: 0; transform: translate(-50%, 8px) scale(.8); } 12% { opacity: 1; transform: translate(-50%, 0) scale(1.05); } 100% { opacity: 0; transform: translate(-50%, -40px) scale(1); } }
 @media (prefers-reduced-motion: reduce) {
+  .item-pop { animation-name: none; transform: translateY(-24px); }
   .battle-sprite.fainting, .battle-sprite.recalling, .battle-sprite.pokemon-entering, .sprite-shadow.fainting-shadow, .pokeball-throw, .pokeball-throw::after { animation-duration: .01ms; animation-delay: 0ms; }
 }
 .party-strip { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: center; gap: 12px; padding: 8px 12px; border-top: 1px solid rgba(134,154,165,.13); border-bottom: 1px solid rgba(134,154,165,.13); background: rgba(16,25,33,.52); }
