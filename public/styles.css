@@ -966,3 +966,43 @@ body.battle-view-active #action-heading span:last-child { display: none; }
   .generation-button .gen-word { display: none; }
   .generation-button { min-width: 24px; justify-content: center; }
 }
+
+/* The page's background covers the whole window even when the content is shorter (the body's
+   gradient otherwise repeats below the content). */
+html { min-height: 100%; }
+body { min-height: 100vh; }
+
+/* Large windows (the desktop app maximized, or a big monitor): use the extra room instead of
+   leaving it empty. The builder and the battle widen, the arena grows into the window's height
+   and the Pokémon grow with it. */
+@media (min-width: 1400px) and (min-height: 800px) {
+  /* The top bar's contents line up with the wider page below. */
+  .topbar { padding: 0 max(30px, calc((100vw - 1680px) / 2 + 32px)); }
+  body.battle-view-active .topbar { padding-inline: max(16px, calc((100vw - 1680px) / 2 + 16px)); }
+  main { max-width: 1680px; }
+  .roster-panel, .editor-panel { min-height: max(642px, calc(100vh - 250px)); }
+  .random-facility-note { min-height: max(260px, calc(100vh - 330px)); }
+
+  body.battle-view-active main { max-width: 1680px; }
+  body.battle-view-active .battle-layout { grid-template-columns: minmax(0, 1.75fr) minmax(320px, 1fr); gap: 12px; }
+  /* Everything around the arena takes about 400px; the arena gets the rest. */
+  body.battle-view-active .arena { height: clamp(400px, calc(100vh - 400px), 640px); }
+  body.battle-view-active .battle-side { padding-left: 11%; padding-right: 11%; }
+  body.battle-view-active .opponent-side, body.battle-view-active .player-side { grid-template-columns: minmax(0, 1fr) minmax(0, 270px) minmax(0, 1fr); }
+  body.battle-view-active .opponent-side .battle-sprite, body.battle-view-active .opponent-side .sprite-shadow { top: clamp(64px, 10vh, 96px); }
+  body.battle-view-active .battle-sprite { max-width: 230px; height: 208px; }
+  body.battle-view-active .ally-sprite { max-width: 255px; height: 222px; }
+  body.battle-view-active .foe-sprite { max-width: 165px; height: 148px; }
+  body.battle-view-active .sprite-shadow { width: min(170px, 90%); height: 28px; }
+  body.battle-view-active .ally-shadow { width: min(195px, 90%); }
+  body.battle-view-active .battle-mon-info { width: min(100%, 380px); }
+  body.battle-view-active .battle-name-row b { font-size: 14px; }
+  body.battle-view-active .battle-hp-percent { font-size: 9px; }
+  body.battle-view-active .health-track { height: 8px; }
+  body.battle-view-active .battle-turn-display { min-height: 96px; font-size: 14px; }
+  body.battle-view-active .party-dot, body.battle-view-active .party-dot.unrevealed { flex-basis: 38px; width: 38px; height: 38px; }
+  body.battle-view-active .party-dot img { width: 38px; height: 38px; }
+  body.battle-view-active .action-button { min-height: 44px; }
+  body.battle-view-active .battle-log { max-height: none; }
+  body.battle-view-active .log-entry { font-size: 12px; }
+}

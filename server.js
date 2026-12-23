@@ -977,6 +977,13 @@ const server = http.createServer(async (request, response) => {
 });
 
 const port = Number(process.env.PORT) || 3000;
-server.listen(port, '127.0.0.1', () => {
-  console.log(`Battle Tower (Gens ${GENERATIONS.join(' & ')}) is running at http://127.0.0.1:${port}`);
+// Resolves once the server is listening, so the desktop app (electron/main.js) knows when to load
+// the page; rejects if the port cannot be used.
+export const serverReady = new Promise((resolve, reject) => {
+  server.once('error', reject);
+  server.listen(port, '127.0.0.1', () => {
+    server.off('error', reject);
+    console.log(`Battle Tower (Gens ${GENERATIONS.join(' & ')}) is running at http://127.0.0.1:${port}`);
+    resolve(port);
+  });
 });

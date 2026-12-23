@@ -33,6 +33,24 @@ npm run dev
 ```
 
 To keep the deployed app small, `.npmrc` skips optional packages (Pokémon Showdown's database, mail and other server extras, which the tower never loads) and an install script removes Pokémon Showdown's source maps and TypeScript sources (the tower runs its compiled `dist/` code and only reads its JSON data). To rebuild the browser AI with `npm run build:ai`, install with `npm install --include=optional` first: esbuild's binary is an optional package.
+## Desktop app (Windows)
+
+The tower also runs as a desktop app: [electron/main.js](electron/main.js) starts the same server inside Electron and shows the page in its own window, so nothing else needs installing and no browser is involved.
+
+```powershell
+npm run app    # run the desktop app from the source folder
+npm run dist   # build dist/Battle-Tower-Setup-<version>.exe (installer) and dist/Battle-Tower-Portable-<version>.exe
+```
+
+- The server listens on the fixed port 38419. Runs, teams and settings live in the page's localStorage, which belongs to that address, so a fixed port keeps them between launches. They are stored in the app's own profile (`%APPDATA%\Battle Tower`), apart from any browser, and the installer and portable exe share them.
+- The window opens maximized and the page scales to fill it (designed for about 1440 x 840; up to 1.6x, 1.2x on a 1080p screen), and Ctrl +/- adjust from there. In any window at least 1400 x 800 (including the website on a big monitor) the builder and battle widen to 1680 px, and the battle arena grows into the window's height with larger Pokémon and a full-height log.
+- The trainer AI plays exactly as on the website: same search, budget and settings, so it makes the same decisions.
+- Only one copy runs at a time; launching it again brings the open window forward. Shortcuts: F11 full screen, F5 reload, Ctrl +/−/0 zoom (0 returns to the automatic size), F12 developer tools.
+- The package holds only what the game loads: the server, `lib/`, `ai/`, `DBs/`, `public/`, and from `node_modules` only `pokemon-showdown` (without its source maps or nested packages) and `ts-chacha20`. The installer is about 206 MB and the portable exe about 175 MB, mostly sprites, music and Electron itself.
+- The exes are not code-signed, so Windows SmartScreen warns about an unknown publisher on first launch ("More info" → "Run anyway").
+- Because `.npmrc` skips optional packages, `npm install` may not download Electron's own program. If `npm run app` reports that Electron failed to install, run `node node_modules/electron/install.js` once.
+- The Render deploy installs with `npm ci --omit=dev`, so it skips Electron and the build tools; the browser AI worker it serves is committed.
+
 ## Rules and features
 
 - Generation 3 battle format and mechanics, run by Pokémon Showdown's simulator.

@@ -3,5 +3,5 @@ services:
     name: pokemon-battle-tower
     runtime: node
     plan: free
-    buildCommand: npm ci
+    buildCommand: npm ci --omit=dev
     startCommand: npm start

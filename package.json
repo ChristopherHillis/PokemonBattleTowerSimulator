@@ -1,18 +1,74 @@
 {
   "name": "pokemon-battle-tower",
+  "productName": "Battle Tower",
   "version": "1.0.0",
+  "description": "Battle Tower simulator for Gens 3-5, powered by Pokémon Showdown",
   "private": true,
   "type": "module",
+  "main": "electron/main.js",
   "scripts": {
     "dev": "node server.js",
     "start": "node server.js",
     "build:ai": "node scripts/build-ai-worker.mjs",
-    "postinstall": "node -e \"const fs=require('fs'),path=require('path');const lock=JSON.parse(fs.readFileSync('package-lock.json','utf8'));for(const[dir,info]of Object.entries(lock.packages||{}))if(dir&&info.optional&&!info.dev)fs.rmSync(dir,{recursive:true,force:true});const walk=dir=>{for(const entry of fs.readdirSync(dir,{withFileTypes:true})){const file=path.join(dir,entry.name);if(entry.isDirectory()){if(entry.name!=='node_modules')walk(file);}else if(file.endsWith('.map')||(file.endsWith('.ts')&&!file.split(path.sep).includes('dist')))fs.rmSync(file,{force:true});}};const showdown=path.join('node_modules','pokemon-showdown');if(fs.existsSync(showdown))walk(showdown);\""
+    "postinstall": "node -e \"const fs=require('fs'),path=require('path');const lock=JSON.parse(fs.readFileSync('package-lock.json','utf8'));for(const[dir,info]of Object.entries(lock.packages||{}))if(dir&&info.optional&&!info.dev)fs.rmSync(dir,{recursive:true,force:true});const walk=dir=>{for(const entry of fs.readdirSync(dir,{withFileTypes:true})){const file=path.join(dir,entry.name);if(entry.isDirectory()){if(entry.name!=='node_modules')walk(file);}else if(file.endsWith('.map')||(file.endsWith('.ts')&&!file.split(path.sep).includes('dist')))fs.rmSync(file,{force:true});}};const showdown=path.join('node_modules','pokemon-showdown');if(fs.existsSync(showdown))walk(showdown);\"",
+    "app": "electron .",
+    "dist": "electron-builder --win"
   },
   "dependencies": {
     "pokemon-showdown": "^0.11.10"
   },
   "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
     "esbuild": "^0.28.2"
+  },
+  "build": {
+    "appId": "local.battletower.simulator",
+    "productName": "Battle Tower",
+    "directories": {
+      "buildResources": "electron",
+      "output": "dist"
+    },
+    "files": [
+      "package.json",
+      "electron/main.js",
+      "server.js",
+      "lib/**",
+      "ai/**",
+      "DBs/**",
+      "public/**",
+      "!node_modules/**",
+      "node_modules/pokemon-showdown/**",
+      "node_modules/ts-chacha20/**",
+      "!node_modules/pokemon-showdown/node_modules/**",
+      "!**/*.map",
+      "!**/*.ts"
+    ],
+    "asar": true,
+    "win": {
+      "icon": "electron/icon.png",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "Battle-Tower-Setup-${version}.${ext}"
+    },
+    "portable": {
+      "artifactName": "Battle-Tower-Portable-${version}.${ext}"
+    }
   }
 }
